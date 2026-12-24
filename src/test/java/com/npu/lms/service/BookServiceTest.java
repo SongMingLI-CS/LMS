@@ -70,4 +70,19 @@ class BookServiceTest {
         assertEquals("title", sort.iterator().next().getProperty());
         assertTrue(sort.getOrderFor("title").isDescending());
     }
+
+    @Test
+    void delimiterOnlySortAndRepeatedIdFallBackToASingleOrder() {
+        assertEquals(Sort.by("id"), bookService.parseSort(","));
+        assertEquals(Sort.by("id"), bookService.parseSort(",,,"));
+        assertEquals(Sort.by(Sort.Direction.DESC, "id"), bookService.parseSort(" id , desc "));
+    }
+
+    @Test
+    void tiesAreResolvedByIdAcrossCatalogPages() {
+        assertEquals(Sort.by(Sort.Order.desc("available"), Sort.Order.asc("id")),
+                bookService.parseSort("available,desc"));
+        assertEquals(Sort.by(Sort.Order.asc("title"), Sort.Order.asc("id")),
+                bookService.parseSort("title"));
+    }
 }

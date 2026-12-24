@@ -36,7 +36,12 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private ResponseEntity<Map<String, Object>> build(HttpStatus status, String message) {
+        return build(status, message, null);
+    }
+
+    private ResponseEntity<Map<String, Object>> build(HttpStatus status, String message, String code) {
         Map<String, Object> body = new LinkedHashMap<>();
+        if (code != null) body.put("code", code);
         body.put("message", message);
         body.put("status", status.value());
         body.put("timestamp", LocalDateTime.now().toString());
@@ -67,6 +72,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgument(IllegalArgumentException ex) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "请求参数不合法" : ex.getMessage());
+    }
+
+    @ExceptionHandler(StaleBookException.class)
+    public ResponseEntity<Map<String, Object>> handleStaleBook(StaleBookException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), "STALE_BOOK");
     }
 
     @ExceptionHandler(CirculationConflictException.class)

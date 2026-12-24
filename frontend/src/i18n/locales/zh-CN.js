@@ -92,6 +92,7 @@ export default {
         isbn: 'ISBN',
         cover: '馆藏封面',
         bookMeta: '图书详情',
+        bookChanged: '书目或库存已更新，本次修改未保存。请先复制要保留的内容，再关闭窗口，重新打开书目核对。',
         bookHelp: '可借数量随借还和验收入库自动更新。',
         stockHelp: '新书的可借数量等于初始库存。',
         description: '书目信息',

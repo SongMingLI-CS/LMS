@@ -61,6 +61,7 @@ public class Book {
     // --- Getters and Setters (包含所有新字段) ---
 
     public Long getId() { return id; }
+    public long getVersion() { return version; }
     public void setId(Long id) { this.id = id; }
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }

@@ -92,6 +92,8 @@ export default {
         isbn: 'ISBN',
         cover: 'Book cover',
         bookMeta: 'Book details',
+        bookChanged:
+            'The catalog entry or stock changed. Your edits are unsaved. Copy any draft text, then close and reopen the book to check the latest details.',
         bookHelp: 'Availability changes with circulation and receipts.',
         stockHelp: 'All initial copies are available.',
         description: 'Catalog details',

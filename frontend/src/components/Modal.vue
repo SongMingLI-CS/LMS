@@ -145,9 +145,14 @@
                             autocomplete="new-password"
                     /></label>
                 </template>
+                <p v-if="s.bookConflict" data-book-conflict role="alert" class="error-msg" tabindex="-1">{{ $t('ui.bookChanged') }}</p>
                 <div class="form-foot">
                     <button type="button" class="btn secondary" :disabled="s.isLoading" @click="dismiss">{{ $t('common.cancel') }}</button>
-                    <button type="submit" class="btn" :disabled="s.isLoading || (s.modalType === 'importBooks' && !s.selectedFile)">
+                    <button
+                        type="submit"
+                        class="btn"
+                        :disabled="s.isLoading || s.bookConflict || (s.modalType === 'importBooks' && !s.selectedFile)"
+                    >
                         {{ $t(s.isLoading ? 'ui.loading' : s.modalType === 'importBooks' ? 'modal.importBooks.upload' : 'common.save') }}
                     </button>
                 </div>
@@ -174,6 +179,15 @@ const title = computed(
         })[s.modalType]
 )
 const panel = ref<HTMLElement | null>(null)
+watch(
+    () => s.bookConflict,
+    async (stale) => {
+        if (stale) {
+            await nextTick()
+            panel.value?.querySelector<HTMLElement>('[data-book-conflict]')?.focus()
+        }
+    }
+)
 let previous: HTMLElement | null
 watch(
     () => s.isModalOpen,

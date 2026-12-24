@@ -1,7 +1,7 @@
 package com.npu.lms.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.npu.lms.dto.CreateBookRequest;
+import com.npu.lms.dto.BookWriteRequest;
 import com.npu.lms.dto.PurchaseOrderItemRequest;
 import com.npu.lms.entity.PurchaseOrder;
 import com.npu.lms.entity.PurchaseOrderItem;
@@ -24,11 +24,11 @@ class InventoryHttpContractTest {
 
     @Test
     void bookCreationDerivesAvailabilityAndRejectsInjectedIdentityOrConflictingCounts() throws IOException {
-        var result = mapper.readValue("{\"stock\":3}", CreateBookRequest.class).toBook();
+        var result = mapper.readValue("{\"stock\":3}", BookWriteRequest.class).toNewBook();
         assertThat(result.getAvailable()).isEqualTo(3);
         for (String data : List.of("{\"id\":42,\"stock\":3}", "{\"version\":0,\"stock\":3}",
                 "{\"stock\":3,\"available\":0}", "{\"stock\":3,\"available\":4}", "{}")) {
-            assertThatThrownBy(() -> mapper.readValue(data, CreateBookRequest.class).toBook())
+            assertThatThrownBy(() -> mapper.readValue(data, BookWriteRequest.class).toNewBook())
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -36,10 +36,19 @@ class InventoryHttpContractTest {
     @ParameterizedTest
     @ValueSource(strings = {"1.5", "true", "2147483648", "\"not-a-number\""})
     void jsonNeverTruncatesBookOrOrderQuantity(String input) {
-        assertThatThrownBy(() -> mapper.readValue("{\"stock\":" + input + "}", CreateBookRequest.class))
+        assertThatThrownBy(() -> mapper.readValue("{\"stock\":" + input + "}", BookWriteRequest.class))
                 .isInstanceOf(IOException.class);
         assertThatThrownBy(() -> mapper.readValue("{\"quantity\":" + input + "}", PurchaseOrderItemRequest.class))
                 .isInstanceOf(IOException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "0.5", "true", "9223372036854775808", "\"abc\""})
+    void revisionAndIdCannotBeRoundedOrTruncated(String value) {
+        for (String property : List.of("id", "version")) {
+            String body = "{\"" + property + "\":" + value + "}";
+            assertThatThrownBy(() -> mapper.readValue(body, BookWriteRequest.class)).isInstanceOf(IOException.class);
+        }
     }
 
     @Test

@@ -85,7 +85,7 @@ class BookIntakeTest {
         when(books.lockById(42L)).thenReturn(Optional.of(existing));
         Book change = input(40);
         change.setTitle("更新后的书名");
-        Book updated = service.updateBook(42L, change);
+        Book updated = service.updateBook(42L, change, null);
         assertThat(updated.getStock()).isEqualTo(4);
         assertThat(updated.getAvailable()).isEqualTo(2);
         assertThat(updated.getTitle()).isEqualTo("更新后的书名");

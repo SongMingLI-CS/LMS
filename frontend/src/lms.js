@@ -58,6 +58,7 @@ export const useLms = defineStore(
             introduction: ''
         }
         const currentBook = reactive({ ...defaultBook })
+        const bookConflict = ref(false)
         const currentUserForm = reactive({ id: null, username: '', name: '', email: '', role: 'user', password: '' })
         const registerForm = reactive({ username: '', name: '', password: '', confirmPassword: '', email: '' })
         const resetForm = reactive({ email: '', code: '', newPassword: '', codeSent: false })
@@ -131,6 +132,7 @@ export const useLms = defineStore(
         }
         const closeModal = () => {
             isModalOpen.value = false
+            bookConflict.value = false
             modalType.value = ''
             selectedFile.value = null
             for (const form of [currentBook, currentUserForm, passwordForm, importResults]) resetFormValues(form)
@@ -425,13 +427,20 @@ export const useLms = defineStore(
             )
         }
         const handleSaveBook = () => {
-            if (!isAdmin.value) return
+            if (!isAdmin.value || bookConflict.value) return
             const book = { ...currentBook }
             if (book.price === '') book.price = null
             if (!book.id) book.available = book.stock
             return formRequest(
                 () => (book.id ? api.put(`/api/books/${book.id}`, book) : api.post('/api/books', book)),
-                () => saved('toast.saved', refreshBooks)
+                () => saved('toast.saved', refreshBooks),
+                (error) => {
+                    if (book.id && error.response?.status === 409 && error.response.data?.code === 'STALE_BOOK') {
+                        // Keep the draft intact. The catalog refresh may remove or reorder this row.
+                        if (modalType.value === 'book' && currentBook.id === book.id) bookConflict.value = true
+                        void refreshBooks()
+                    } else showError(error)
+                }
             )
         }
         const handleSaveUser = () => {
@@ -572,6 +581,7 @@ export const useLms = defineStore(
             isModalOpen,
             modalType,
             currentBook,
+            bookConflict,
             currentUserForm,
             selectedFile,
             importResults,

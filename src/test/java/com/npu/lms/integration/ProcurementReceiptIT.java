@@ -118,4 +118,60 @@ class ProcurementReceiptIT extends LocalHttpFixture {
         assertThat(call(admin, "POST", path, null).statusCode()).isEqualTo(200);
         assertThat(count("SELECT stock FROM books WHERE id=?", id)).isEqualTo(3);
     }
+
+    @Test
+    void sameSnapshotEditorsCannotSilentlyOverwriteOneAnother() throws Exception {
+        String isbn = UUID.randomUUID().toString();
+        JsonNode book = create(isbn, 2);
+        long id = book.path("id").asLong();
+        String path = "/api/books/" + id;
+        var first = Map.of("isbn", isbn, "author", "Test", "title", "First", "version", 0);
+        var second = Map.of("isbn", isbn, "author", "Test", "title", "Second", "version", 0);
+        var results = race(() -> call(admin, "PUT", path, first), () -> call(admin, "PUT", path, second));
+        assertThat(results).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200, 409);
+        assertThat(book.path("version").asLong(-1)).isZero();
+        var winner = json(results.stream().filter(r -> r.statusCode() == 200).findFirst().orElseThrow(), 200);
+        var stale = json(results.stream().filter(r -> r.statusCode() == 409).findFirst().orElseThrow(), 409);
+        assertThat(stale.path("code").asText()).isEqualTo("STALE_BOOK");
+        assertThat(winner.path("version").asLong()).isOne();
+        assertThat(count("SELECT COUNT(*) FROM books WHERE id=? AND title=? AND version=1 AND stock=2 AND available=2",
+                id, winner.path("title").asText())).isOne();
+        var found = json(call(admin, "GET", "/api/books/search?q=" + isbn, null), 200);
+        assertThat(found.path("content").get(0).path("version").asLong()).isOne();
+        var retry = Map.of("isbn", isbn, "author", "Test", "title", "Resolved", "version", 1);
+        assertThat(json(call(admin, "PUT", path, retry), 200).path("version").asLong()).isEqualTo(2);
+    }
+
+    @Test
+    void fractionalOrNegativeRevisionIsNeverTreatedAsVersionZero() throws Exception {
+        String isbn = UUID.randomUUID().toString();
+        long id = create(isbn, 1).path("id").asLong();
+        for (Object version : new Object[]{0.5, -1, "ignored"}) {
+            var edit = Map.of("isbn", isbn, "author", "Test", "title", "Invalid", "version", version);
+            assertThat(call(admin, "PUT", "/api/books/" + id, edit).statusCode()).isEqualTo(400);
+        }
+        assertThat(count("SELECT COUNT(*) FROM books WHERE id=? AND title='Fixture' AND version=0", id)).isOne();
+    }
+
+    @Test
+    void catalogPolicyAllowsOnlyLocalScripts() throws Exception {
+        var response = call(null, "GET", "/api/books/search?size=1", null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Security-Policy").orElseThrow())
+                .contains("script-src 'self';").doesNotContain("'unsafe-eval'");
+    }
+
+    @Test
+    void equalAvailabilityAndCommaOnlySortWorkOverHttp() throws Exception {
+        String phrase = UUID.randomUUID().toString();
+        long first = create(phrase + "a", 1).path("id").asLong();
+        long second = create(phrase + "b", 1).path("id").asLong();
+        String search = "/api/books/search?q=" + phrase + "&size=1&sort=";
+        assertThat(json(call(null, "GET", search + ",", null), 200)
+                .path("content").get(0).path("id").asLong()).isEqualTo(first);
+        assertThat(json(call(null, "GET", search + "available,desc&page=0", null), 200)
+                .path("content").get(0).path("id").asLong()).isEqualTo(first);
+        assertThat(json(call(null, "GET", search + "available,desc&page=1", null), 200)
+                .path("content").get(0).path("id").asLong()).isEqualTo(second);
+    }
 }

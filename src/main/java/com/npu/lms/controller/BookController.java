@@ -1,7 +1,7 @@
 package com.npu.lms.controller;
 
 import com.npu.lms.dto.CategoryStatsDTO;
-import com.npu.lms.dto.CreateBookRequest;
+import com.npu.lms.dto.BookWriteRequest;
 import com.npu.lms.dto.StagnantBookDTO;
 import com.npu.lms.entity.Book;
 import com.npu.lms.service.BookService;
@@ -58,15 +58,14 @@ public class BookController {
 
     // 图书入库 (新增)
     @PostMapping
-    public Book createBook(@RequestBody CreateBookRequest request) {
-        return bookService.saveBook(request.toBook());
+    public Book createBook(@RequestBody BookWriteRequest request) {
+        return bookService.saveBook(request.toNewBook());
     }
 
     // 图书编辑 (更新)
     @PutMapping("/{id}")
-    public Book updateBook(@PathVariable Long id, @RequestBody Book bookDetails) {
-        // 使用 Service 层的更新逻辑
-        return bookService.updateBook(id, bookDetails);
+    public Book updateBook(@PathVariable Long id, @RequestBody BookWriteRequest request) {
+        return bookService.updateBook(id, request.toMetadata(), request.version());
     }
 
     // 图书出库 (删除)

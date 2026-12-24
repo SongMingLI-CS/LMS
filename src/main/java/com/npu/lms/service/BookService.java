@@ -4,6 +4,7 @@ import com.npu.lms.dto.CategoryStatsDTO;
 import com.npu.lms.dto.StagnantBookDTO;
 import com.npu.lms.entity.Book;
 import com.npu.lms.exception.CirculationConflictException;
+import com.npu.lms.exception.StaleBookException;
 import com.npu.lms.repository.BookRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -67,14 +68,16 @@ public class BookService {
         if (sort == null || sort.isBlank()) {
             return Sort.by(Sort.Direction.ASC, "id");
         }
-        String[] parts = sort.split(",");
+        String[] parts = sort.split(",", 3);
         String field = parts[0].trim();
         if (!SORTABLE_FIELDS.contains(field)) {
             field = "id";
         }
         Sort.Direction direction = (parts.length > 1 && "desc".equalsIgnoreCase(parts[1].trim()))
                 ? Sort.Direction.DESC : Sort.Direction.ASC;
-        return Sort.by(direction, field);
+        Sort primary = Sort.by(direction, field);
+        // Matching values still need a deterministic order between pages.
+        return "id".equals(field) ? primary : primary.and(Sort.by("id"));
     }
 
     private String trimToNull(String s) {
@@ -98,12 +101,17 @@ public class BookService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Book updateBook(Long id, Book bookDetails) {
+    public Book updateBook(Long id, Book bookDetails, Long expectedVersion) {
         if (bookDetails == null || (bookDetails.getId() != null && !bookDetails.getId().equals(id))) {
             throw new IllegalArgumentException("书目编号不一致");
         }
         InventoryRules.validateDetails(bookDetails);
         Book book = lockBook(id);
+        // Compare against the locked row, never bind a request value to the managed JPA version.
+        // Clients predating versioned forms can still submit metadata without a version.
+        if (expectedVersion != null && expectedVersion.longValue() != book.getVersion()) {
+            throw new StaleBookException();
+        }
         // 编辑表单可以带库存快照。只更新书目元数据，保留加锁后读取到的库存和可借量。
         book.setTitle(bookDetails.getTitle());
         book.setAuthor(bookDetails.getAuthor());
