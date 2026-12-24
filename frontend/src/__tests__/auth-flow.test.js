@@ -92,6 +92,7 @@ describe('App 登录集成', () => {
         await wrapper.get('[data-scope="awaiting_pickup"]').trigger('click')
         expect(wrapper.get('[data-task="9"]').text()).toContain('机械原理')
         expect(wrapper.find('[data-task="8"]').exists()).toBe(false)
+        vi.mocked(api.get).mockResolvedValueOnce({ data: [...store.borrowRecords] })
         await wrapper.get('[data-open-records]').trigger('click')
         await flushPromises()
         expect(router.currentRoute.value.fullPath).toBe('/records?filter=awaiting_pickup')
@@ -126,6 +127,7 @@ describe('App 登录集成', () => {
         ]
         await flushPromises()
         expect(wrapper.get('[data-open-records]').text()).toContain('查看逾期记录')
+        vi.mocked(api.get).mockImplementation(async (url) => ({ data: url === '/api/records' ? [...store.borrowRecords] : [] }))
         await router.push('/records')
         await flushPromises()
         expect(wrapper.findAll('[data-check-in]')).toHaveLength(2)
@@ -153,6 +155,7 @@ describe('App 登录集成', () => {
         expect(router.currentRoute.value.path).toBe('/books')
         expect(store.bookSearchQuery).toBe('')
         expect(store.bookCategory).toBe('')
+        vi.mocked(api.get).mockImplementation(async (url) => ({ data: url === '/api/records' ? [...store.borrowRecords] : [] }))
         await router.push('/records')
         await flushPromises()
         expect(wrapper.find('[data-check-in]').exists()).toBe(false)
@@ -185,5 +188,77 @@ describe('App 登录集成', () => {
         await flushPromises()
         expect(section.text()).toContain('暂无可借不足 5 本的书目')
         expect(wrapper.find('.banner').exists()).toBe(false)
+    })
+
+    it('馆员先登录，读者再借书，进入柜台时读取最新记录且仍须选中', async () => {
+        const { wrapper, store } = await mountApp()
+        store.currentUser = { ...USER, role: 'admin' }
+        const loan = { id: 51, userId: 4, bookId: 2, bookTitle: '新借阅', status: 'borrowed', dueDate: '2099-04-10' }
+        vi.mocked(api.get).mockResolvedValueOnce({ data: [loan] })
+        await router.push('/borrow?record=51')
+        await flushPromises()
+        expect(api.get).toHaveBeenCalledTimes(1)
+        expect(api.get).toHaveBeenCalledWith('/api/records')
+        expect(wrapper.get('[data-loan="51"]').attributes('aria-pressed')).toBe('false')
+        expect(wrapper.get('[data-confirm-return]').attributes('disabled')).toBeDefined()
+        expect(api.post).not.toHaveBeenCalled()
+    })
+
+    it('馆员归还后，读者切换到借阅记录或工作台时均看到最新状态，切筛选不重复读取', async () => {
+        const { wrapper, store } = await mountApp()
+        store.currentUser = { ...USER, role: 'user' }
+        const loan = { id: 72, userId: USER.id, bookId: 7, bookTitle: '月光', status: 'borrowed', dueDate: '2099-04-10' }
+        store.borrowRecords = [loan]
+        vi.mocked(api.get).mockResolvedValueOnce({ data: [{ ...loan, status: 'returned' }] })
+        await router.push('/records')
+        await flushPromises()
+        expect(wrapper.find('[data-renew="72"]').exists()).toBe(false)
+        expect(store.borrowRecords[0].status).toBe('returned')
+        await router.push('/records?filter=returned')
+        await flushPromises()
+        expect(api.get).toHaveBeenCalledTimes(1)
+        vi.mocked(api.get).mockResolvedValueOnce({ data: [{ ...loan, id: 74 }] })
+        await router.push('/')
+        await flushPromises()
+        expect(wrapper.get('[data-task="74"]').text()).toContain('月光')
+        expect(api.get).toHaveBeenCalledTimes(2)
+    })
+
+    it('刷新尚未结束时切换到柜台不重复请求，也不放开旧记录的归还', async () => {
+        const { wrapper, store } = await mountApp()
+        store.currentUser = { ...USER, role: 'admin' }
+        store.borrowRecords = [{ id: 19, userId: 9, bookId: 7, bookTitle: '旧记录', status: 'borrowed' }]
+        let finish = () => {}
+        const response = new Promise((resolve) => {
+            finish = () => resolve({ data: [] })
+        })
+        vi.mocked(api.get).mockReturnValueOnce(response)
+        const current = store.loadRecords()
+        await router.push('/borrow')
+        await flushPromises()
+        expect(wrapper.get('[data-loan="19"]').attributes('disabled')).toBeDefined()
+        expect(api.get).toHaveBeenCalledTimes(1)
+        finish()
+        await current
+        await flushPromises()
+        expect(wrapper.find('[data-loan]').exists()).toBe(false)
+        expect(wrapper.get('[data-confirm-return]').attributes('disabled')).toBeDefined()
+    })
+
+    it('进入柜台时记录读取失败，暂停按旧记录归还，重试后只显示当前结果', async () => {
+        const { wrapper, store } = await mountApp()
+        store.currentUser = { ...USER, role: 'admin' }
+        store.borrowRecords = [{ id: 48, userId: 9, bookId: 7, bookTitle: '先前借阅', status: 'borrowed' }]
+        vi.mocked(api.get).mockRejectedValueOnce({ response: { status: 503 } })
+        await router.push('/borrow')
+        await flushPromises()
+        expect(wrapper.find('.banner').exists()).toBe(true)
+        expect(wrapper.get('[data-confirm-return]').attributes('disabled')).toBeDefined()
+        expect(wrapper.get('[data-loan="48"]').attributes('disabled')).toBeDefined()
+        await wrapper.get('.toolbar .btn').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('.banner').exists()).toBe(false)
+        expect(wrapper.find('[data-loan]').exists()).toBe(false)
+        expect(api.post).not.toHaveBeenCalled()
     })
 })

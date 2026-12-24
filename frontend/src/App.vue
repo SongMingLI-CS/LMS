@@ -60,9 +60,14 @@ function toggleMenu() {
 }
 watch(
     () => route.meta.page,
-    (page) => {
+    (page, previous) => {
         if (typeof page !== 'string') return
         if (s.currentPage !== page) s.currentPage = page
+        // Other sessions can change loans after login. Initial load and writes have their own reads.
+        const needsLoans = page === 'manageBorrow' || page === 'records' || page === 'dashboard'
+        if (previous && needsLoans && s.currentUser && !s.loadingRecords && !s.circulationBusy) {
+            void s.loadRecords()
+        }
         drawer.value = false
         if (s.isModalOpen) s.closeModal()
         nextTick(() => {

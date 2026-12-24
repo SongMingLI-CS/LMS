@@ -32,7 +32,7 @@
                         class="choice"
                         :aria-pressed="selectedId === r.id"
                         :data-loan="r.id"
-                        :disabled="busy"
+                        :disabled="busy || !!s.readingErrors.records"
                         @click="selectedId = selectedId === r.id ? null : r.id"
                     >
                         <ion-icon :name="selectedId === r.id ? 'radio-button-on' : 'radio-button-off-outline'" />
