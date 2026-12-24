@@ -5,7 +5,7 @@
                 class="notice"
                 v-for="toast in s.toasts"
                 :key="toast.id"
-                :class="{ failure: toast.type === 'error', greeting: toast.type === 'greeting' }"
+                :class="{ failure: toast.type === 'error', announcement: toast.type === 'announcement' }"
             >
                 <ion-icon :name="toast.type === 'error' ? 'alert-circle' : 'checkmark-circle'" aria-hidden="true" />
                 <div>
@@ -13,7 +13,7 @@
                     <p v-if="toast.text">{{ toast.text }}</p>
                 </div>
                 <button
-                    v-if="toast.type !== 'greeting'"
+                    v-if="toast.type !== 'announcement'"
                     class="icon-btn"
                     type="button"
                     :aria-label="$t('ui.close')"

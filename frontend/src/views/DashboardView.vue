@@ -69,7 +69,13 @@
                         </template>
                     </div>
                     <div class="entry-action">
-                        <button v-if="s.isAdmin && r.status === 'borrowed'" class="link" @click="locate(r)">
+                        <button
+                            v-if="s.isAdmin && r.status === 'borrowed'"
+                            class="link"
+                            :aria-label="$t('ui.checkInRecord', { id: r.id })"
+                            :disabled="busy || unknown"
+                            @click="locate(r)"
+                        >
                             {{ $t('ui.checkIn') }} <ion-icon name="chevron-forward-outline" />
                         </button>
                         <button
@@ -96,25 +102,26 @@
                     </div>
                 </div>
                 <div class="ledger-links">
-                    <button data-open-records class="link" @click="openRecords">
-                        {{ $t('ui.matchingRecords') }} <ion-icon name="arrow-forward-outline" />
+                    <button v-if="tasks.length" data-open-records class="link" @click="openRecords">
+                        {{ $t('ui.recordLinks.' + scope) }} <ion-icon name="arrow-forward-outline" />
                     </button>
                     <RouterLink class="link" :to="s.isAdmin ? '/borrow' : '/records'">{{
                         $t(s.isAdmin ? 'ui.goDesk' : 'ui.viewAll')
                     }}</RouterLink>
                 </div>
             </section>
-            <section class="home-catalog">
+            <section class="home-catalog" :aria-busy="shelfLoading">
                 <div class="section-head">
                     <h2>{{ $t(s.isAdmin ? 'dash.restockTitle' : filtered ? 'ui.lastSearch' : 'ui.onShelf') }}</h2>
-                    <RouterLink class="link" to="/books">{{ $t('ui.availableNav') }}<ion-icon name="arrow-forward-outline" /></RouterLink>
+                    <span v-if="s.isAdmin && !shelfLoading && !shelfError" class="count">{{
+                        $t('ui.count', { n: s.lowStockBooks.length })
+                    }}</span>
+                    <RouterLink v-else-if="!s.isAdmin" class="link" to="/books">
+                        {{ $t(filtered ? 'ui.lastResults' : 'ui.browseBooks') }} <ion-icon name="arrow-forward-outline" />
+                    </RouterLink>
                 </div>
-                <p v-if="s.isAdmin" class="note">{{ $t('ui.lowStockHint') }}</p>
-                <UIHint
-                    v-if="!titles.length"
-                    icon="library-outline"
-                    :text="$t(s.loadingBooks ? 'ui.loading' : s.isAdmin ? 'ui.noLow' : 'books.empty')"
-                />
+                <p v-if="s.isAdmin && titles.length && s.lowStockBooks.length > titles.length" class="note">{{ $t('ui.lowStockHint') }}</p>
+                <UIHint v-if="!titles.length" icon="library-outline" :text="shelfMessage" />
                 <button class="mini-title" v-for="book in titles" :key="book.id" @click="searchTitle(book)">
                     <BookCover :seed="book.id" :title="book.title" :cover="book.cover" />
                     <span class="cell-copy"
@@ -164,9 +171,18 @@ const tabs = computed(() => {
 const scope = computed(() => choice.value || tabs.value.find((tab) => tab.items.length)?.key || tabs.value[0].key)
 const tasks = computed<Loan[]>(() => tabs.value.find((item) => item.key === scope.value)?.items.slice(0, 6) || [])
 const filtered = computed(() => !!s.bookSearchQuery || !!s.bookCategory)
-const titles = computed(() =>
-    (s.isAdmin ? [...s.lowStockBooks].sort((a, b) => a.available - b.available || a.id - b.id) : s.books).slice(0, 5)
-)
+const shelfLoading = computed(() => (s.isAdmin ? s.loadingLowStock : s.loadingBooks))
+const shelfError = computed(() => s.readingErrors[s.isAdmin ? 'dashboard' : 'books'])
+const shelfMessage = computed(() => {
+    if (shelfLoading.value) return t('ui.loading')
+    if (shelfError.value) return t(s.isAdmin ? 'ui.availabilityFailed' : 'ui.catalogFailed')
+    return t(s.isAdmin ? 'ui.noLow' : 'books.empty')
+})
+const titles = computed(() => {
+    if (shelfLoading.value || shelfError.value) return []
+    const books = s.isAdmin ? [...s.lowStockBooks].sort((a, b) => a.available - b.available || a.id - b.id) : s.books
+    return books.slice(0, 5)
+})
 function distance(date?: string) {
     const n = dayDistance(date, today.value)
     return n == null ? t('ui.missingDate') : n === 0 ? t('ui.dueToday') : t(n < 0 ? 'ui.overdueDays' : 'ui.daysLeft', { n: Math.abs(n) })

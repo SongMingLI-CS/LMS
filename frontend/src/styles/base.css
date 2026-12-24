@@ -335,7 +335,7 @@ label .field,
     box-shadow: 0 10px 32px #14293f1a;
     pointer-events: auto;
 }
-.notice.greeting {
+.notice.announcement {
     position: absolute;
     width: 1px;
     height: 1px;

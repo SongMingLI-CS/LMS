@@ -71,9 +71,9 @@
                             <small v-if="row.renewalCount">{{ $t('ui.countRenewed', { n: row.renewalCount }) }}</small>
                         </td>
                         <td>
-                            <div v-if="isMine(row)" class="actions">
+                            <div class="actions">
                                 <button
-                                    v-if="viewState(row) === 'borrowed' && row.dueDate"
+                                    v-if="isMine(row) && viewState(row) === 'borrowed' && row.dueDate"
                                     :disabled="busy"
                                     class="btn small secondary"
                                     :data-renew="row.id"
@@ -82,7 +82,7 @@
                                     {{ $t('records.renew') }}
                                 </button>
                                 <button
-                                    v-else-if="viewState(row) === 'awaiting_pickup' && row.reservationExpiryDate"
+                                    v-else-if="isMine(row) && viewState(row) === 'awaiting_pickup' && row.reservationExpiryDate"
                                     class="btn small"
                                     :data-pickup="row.id"
                                     :disabled="busy"
@@ -90,12 +90,21 @@
                                 >
                                     {{ $t('ui.pick') }}
                                 </button>
-                                <span v-else-if="row.status === 'awaiting_pickup'" class="muted">{{
+                                <span v-else-if="isMine(row) && row.status === 'awaiting_pickup'" class="muted">{{
                                     $t(row.reservationExpiryDate ? 'ui.pickupExpired' : 'ui.missingDate')
                                 }}</span>
-                                <span v-else class="muted">—</span>
+                                <span v-else-if="!canCheckIn(row)" class="muted">—</span>
+                                <button
+                                    v-if="canCheckIn(row)"
+                                    class="link"
+                                    :data-check-in="row.id"
+                                    :aria-label="$t('ui.checkInRecord', { id: row.id })"
+                                    :disabled="busy"
+                                    @click="router?.push({ path: '/borrow', query: { record: String(row.id) } })"
+                                >
+                                    {{ $t('ui.checkIn') }}
+                                </button>
                             </div>
-                            <span v-else class="muted">—</span>
                         </td>
                     </tr>
                     <tr v-if="!rows.length" class="empty-row">
@@ -145,6 +154,7 @@ watch(
 )
 const hint = computed(() => t(s.isAdmin ? 'ui.staffHint' : 'ui.recordsHint'))
 const busy = computed(() => s.circulationBusy || s.loadingRecords || !!s.readingErrors.records)
+const canCheckIn = (row: Loan) => s.isAdmin && row.status === 'borrowed'
 const isMine = (row: Loan) => row.userId != null && row.userId === s.currentUser?.id
 const viewState = (row: Loan) => displayState(row, today.value)
 const matched = computed<Loan[]>(() => s.filteredRecords.filter((r) => (!own.value || isMine(r)) && matchesLoan(r, term.value)))

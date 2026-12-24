@@ -208,6 +208,7 @@ describe('共享终端会话隔离', () => {
             expect(await s.handleExportExcel()).toBe(false)
             response.resolve({ data: new Blob(['synthetic rows']) })
             expect(await download).toBe(true)
+            expect(s.toasts.at(-1)).toMatchObject({ type: 'announcement', title: '下载已开始' })
             expect(s.downloading).toBe(false)
             expect(click).toHaveBeenCalledTimes(1)
             expect(create).toHaveBeenCalledTimes(1)

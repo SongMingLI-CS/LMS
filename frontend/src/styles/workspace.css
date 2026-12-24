@@ -267,6 +267,10 @@
     box-shadow: 0 0 0 100vmax var(--wash);
     clip-path: inset(0 -100vmax);
 }
+/* Only the first row may extend into the page's top padding. */
+.banner + .dashboard .catalog-line {
+    margin-top: 0;
+}
 .catalog-line h1 {
     font-size: 26px;
     letter-spacing: -0.025em;

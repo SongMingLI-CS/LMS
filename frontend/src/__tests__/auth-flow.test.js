@@ -115,4 +115,75 @@ describe('App 登录集成', () => {
             ['/api/books/search', { params: { q: '光学', page: 0, size: 20, sort: 'id,asc' } }]
         ])
     })
+
+    it('馆员按逾期行进入柜台，保留记录号且不自动选中或归还', async () => {
+        const { wrapper, store } = await mountApp()
+        store.currentUser = { ...USER, role: 'admin' }
+        store.borrowRecords = [
+            { id: 31, userId: 4, bookId: 2, bookTitle: '春潮', status: 'borrowed', dueDate: '2000-01-10' },
+            { id: 32, userId: 5, bookId: 2, bookTitle: '春潮', status: 'borrowed', dueDate: '2000-01-10' },
+            { id: 33, userId: 5, bookId: 2, bookTitle: '春潮', status: 'returned' }
+        ]
+        await flushPromises()
+        expect(wrapper.get('[data-open-records]').text()).toContain('查看逾期记录')
+        await router.push('/records')
+        await flushPromises()
+        expect(wrapper.findAll('[data-check-in]')).toHaveLength(2)
+        expect(wrapper.find('[data-check-in="33"]').exists()).toBe(false)
+        await wrapper.get('[data-check-in="32"]').trigger('click')
+        await flushPromises()
+        expect(router.currentRoute.value.fullPath).toBe('/borrow?record=32')
+        expect(wrapper.findAll('[data-loan]')).toHaveLength(1)
+        expect(wrapper.get('[data-loan="32"]').attributes('aria-pressed')).toBe('false')
+        expect(wrapper.get('[data-confirm-return]').attributes('disabled')).toBeDefined()
+        expect(api.post).not.toHaveBeenCalled()
+    })
+    it('读者从上次检索回到完整馆藏，清除关键词和分类，记录中没有归还入口', async () => {
+        const { wrapper, store } = await mountApp()
+        store.currentUser = { ...USER, role: 'user' }
+        store.bookSearchQuery = '春潮'
+        store.bookCategory = '文学'
+        store.borrowRecords = [{ id: 7, userId: 1, bookId: 2, bookTitle: '春潮', status: 'borrowed', dueDate: '2099-01-10' }]
+        await flushPromises()
+        expect(wrapper.get('.home-catalog h2').text()).toBe('上次检索')
+        expect(wrapper.get('.home-catalog a').text()).toContain('查看结果')
+        expect(wrapper.findAll('.dashboard button').filter((b) => b.text().includes('全部馆藏'))).toHaveLength(1)
+        await wrapper.get('.catalog-line .link').trigger('click')
+        await flushPromises()
+        expect(router.currentRoute.value.path).toBe('/books')
+        expect(store.bookSearchQuery).toBe('')
+        expect(store.bookCategory).toBe('')
+        await router.push('/records')
+        await flushPromises()
+        expect(wrapper.find('[data-check-in]').exists()).toBe(false)
+        expect(wrapper.find('[data-renew="7"]').exists()).toBe(true)
+    })
+    it('馆藏余量请求未完成或失败时不展示旧书目，也不误报余量充足', async () => {
+        const { wrapper, store } = await mountApp()
+        store.currentUser = { ...USER, role: 'admin' }
+        store.lowStockBooks = [{ id: 91, title: '已过期的书单', available: 0 }]
+        /** @type {(reason: unknown) => void} */
+        let failRequest = (reason) => {
+            throw reason
+        }
+        const waiting = new Promise((_, reject) => {
+            failRequest = reject
+        })
+        vi.mocked(api.get).mockImplementation((url) => (url === '/api/books/low-stock' ? waiting : Promise.resolve({ data: [] })))
+        await store.fetchAllData()
+        await flushPromises()
+        expect(wrapper.get('.home-catalog').attributes('aria-busy')).toBe('true')
+        expect(wrapper.find('.mini-title').exists()).toBe(false)
+        failRequest({ response: { status: 503 } })
+        await flushPromises()
+        const section = wrapper.get('.home-catalog')
+        expect(section.attributes('aria-busy')).toBe('false')
+        expect(section.text()).toContain('余量暂时无法读取')
+        expect(section.text()).not.toContain('已过期的书单')
+        vi.mocked(api.get).mockResolvedValue({ data: [] })
+        await wrapper.get('.banner button').trigger('click')
+        await flushPromises()
+        expect(section.text()).toContain('暂无可借不足 5 本的书目')
+        expect(wrapper.find('.banner').exists()).toBe(false)
+    })
 })

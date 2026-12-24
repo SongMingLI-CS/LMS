@@ -288,7 +288,7 @@ export const useLms = defineStore(
                     localStorage.setItem('token', data.token)
                     if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken)
                     currentUser.value = publicUser(data.user)
-                    showMessage(translate('toast.welcome'), currentUser.value.name, 'greeting')
+                    showMessage(translate('toast.welcome'), currentUser.value.name, 'announcement')
                     return fetchAllData()
                 },
                 (error) => {
@@ -505,7 +505,8 @@ export const useLms = defineStore(
                     link.remove()
                     setTimeout(() => URL.revokeObjectURL(objectURL), 0)
                 }
-                showMessage(translate('toast.success'), translate('toast.downloadStarted'))
+                // Native download UI already confirms the action. Keep the live announcement without covering the next row.
+                showMessage(translate('toast.downloadStarted'), '', 'announcement')
                 return true
             } catch (error) {
                 if (!signal.aborted) {
@@ -563,6 +564,7 @@ export const useLms = defineStore(
             bookCategory: catalog.category,
             loadingBooks: catalog.loading,
             loadingRecords: computed(() => queries.pending('records')),
+            loadingLowStock: computed(() => queries.pending('dashboard')),
             bookPage: catalog.page,
             bookTotalPages: catalog.totalPages,
             bookTotalElements: catalog.totalElements,
