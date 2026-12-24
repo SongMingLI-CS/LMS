@@ -76,6 +76,12 @@ public interface BorrowRecordRepository extends JpaRepository<BorrowRecord, Long
     @EntityGraph(attributePaths = {"book", "user"})
     List<BorrowRecord> findByUserId(Long userId);
 
+    @EntityGraph(attributePaths = {"book", "user"})
+    List<BorrowRecord> findByIdIn(List<Long> ids);
+
+    @EntityGraph(attributePaths = {"book", "user"})
+    List<BorrowRecord> findByIdInAndUserId(List<Long> ids, Long userId);
+
     // 只取定位键，避免锁定书目之前把旧状态加载到 JPA 一级缓存。
     interface RecordRef {
         Long getId();

@@ -357,4 +357,41 @@ class CirculationFlowIT extends LocalHttpFixture {
         assertThat(call(staff, "POST", path, null).statusCode()).isEqualTo(200);
         assertThat(state(queued)).isEqualTo("awaiting_pickup");
     }
+
+    @Test
+    void filteredExportUsesAuthorizedIdsInScreenOrderOrFailsAsAWhole() throws Exception {
+        String url = RECORDS + "/export/excel";
+        var reader = enroll("USER");
+        long first = json(command(reader, "reserve", book(0)), 200).path("id").asLong();
+        long second = json(command(reader, "reserve", book(0)), 200).path("id").asLong();
+        long other = json(command(staff, "reserve", book(0)), 200).path("id").asLong();
+        var selected = Map.of("recordIds", java.util.List.of(second, first), "mineOnly", false);
+        for (Session actor : java.util.List.of(reader, supervisor)) {
+            var response = call(actor, "POST", url, selected);
+            assertThat(response.statusCode()).isEqualTo(200);
+            try (var xls = new XSSFWorkbook(new ByteArrayInputStream(response.body()))) {
+                var sheet = xls.getSheetAt(0);
+                assertThat(sheet.getLastRowNum()).isEqualTo(2);
+                assertThat(sheet.getRow(1).getCell(0).getNumericCellValue()).isEqualTo(second);
+                assertThat(sheet.getRow(2).getCell(0).getNumericCellValue()).isEqualTo(first);
+            }
+        }
+        var mixed = java.util.List.of(first, other);
+        assertThat(call(reader, "POST", url, Map.of("recordIds", mixed, "mineOnly", false)).statusCode()).isEqualTo(409);
+        assertThat(call(staff, "POST", url, Map.of("recordIds", mixed, "mineOnly", true)).statusCode()).isEqualTo(409);
+        var justMine = Map.of("recordIds", java.util.List.of(other), "mineOnly", true);
+        assertThat(call(staff, "POST", url, justMine).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void emptyInvalidOrMissingRecordSelectionNeverFallsBackToAll() throws Exception {
+        String url = RECORDS + "/export/excel";
+        for (var ids : java.util.List.of(java.util.List.of(), java.util.List.of(0), java.util.List.of(1, 1),
+                java.util.List.of(1.9), java.util.List.of("x"), java.util.Collections.nCopies(10001, 1))) {
+            assertThat(call(staff, "POST", url, Map.of("recordIds", ids, "mineOnly", false)).statusCode()).isEqualTo(400);
+        }
+        assertThat(call(staff, "POST", url, Map.of()).statusCode()).isEqualTo(400);
+        assertThat(call(staff, "POST", url, Map.of("recordIds", java.util.List.of(Long.MAX_VALUE),
+                "mineOnly", false)).statusCode()).isEqualTo(409);
+    }
 }

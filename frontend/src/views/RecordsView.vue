@@ -2,25 +2,26 @@
     <section class="stack">
         <div class="toolbar">
             <div class="group">
-                <h2>{{ $t(s.isAdmin ? 'ui.staffScope' : 'ui.readerScope') }}</h2>
-                <span class="count">{{ $t('common.unitRecords', { n: s.filteredRecords.length }) }}</span>
+                <h2>{{ $t(mineOnly ? 'ui.readerScope' : 'ui.staffScope') }}</h2>
+                <span class="count">{{ $t('common.unitRecords', { n: filtered.length }) }}</span>
             </div>
             <div class="group">
                 <button class="btn secondary" :disabled="s.loadingRecords || s.circulationBusy" @click="s.loadRecords()">
                     <ion-icon name="refresh-outline" />{{ $t('ui.refresh') }}
                 </button>
-                <button class="btn" :disabled="s.downloading || !!s.readingErrors.records" @click="s.handleExportExcel()">
-                    <ion-icon name="download-outline" />{{ $t('common.exportRecords') }}
+                <button data-export-records class="btn" :disabled="exportDisabled" @click="download">
+                    <ion-icon name="download-outline" />{{ exportLabel }}
                 </button>
             </div>
         </div>
+        <p v-if="overLimit" class="note" role="status">{{ $t('ui.selectionLimit') }}</p>
         <div class="panel table-panel" :aria-busy="s.loadingRecords">
             <div class="search-row compact">
                 <div class="search">
                     <ion-icon name="search-outline" />
                     <input type="search" v-model="term" :placeholder="hint" :aria-label="hint" />
                 </div>
-                <button v-if="s.isAdmin" class="btn secondary" :aria-pressed="own" @click="own = !own">
+                <button v-if="s.isAdmin" data-mine class="btn secondary" :aria-pressed="own" @click="own = !own">
                     <ion-icon :name="own ? 'checkbox' : 'square-outline'" />{{ $t('ui.mine') }}
                 </button>
             </div>
@@ -162,6 +163,20 @@ const filtered = computed(() =>
         return state.value === 'all' || viewState(r) === state.value
     })
 )
+const mineOnly = computed(() => !s.isAdmin || own.value)
+const hasFilter = computed(() => !!term.value.trim() || state.value !== 'all')
+const selection = computed(() => own.value || hasFilter.value)
+const overLimit = computed(() => selection.value && filtered.value.length > 10000)
+const exportDisabled = computed(() => busy.value || s.downloading || !filtered.value.length || overLimit.value)
+const exportLabel = computed(() =>
+    hasFilter.value ? t('ui.exportSelection', { n: filtered.value.length }) : t(mineOnly.value ? 'ui.exportMine' : 'ui.exportLibrary')
+)
+function download() {
+    if (exportDisabled.value) return
+    // Use the complete filtered list across pages. A failed selection must never fall back to a broader GET.
+    const request = selection.value ? { recordIds: filtered.value.map((row) => row.id), mineOnly: mineOnly.value } : null
+    void s.handleExportExcel(request)
+}
 const { current, total, rows, move } = useLocalPage(() => filtered.value)
 watch([term, own, state], () => move())
 function dateFor(row: Loan) {

@@ -40,7 +40,12 @@ export default {
         dueSoon: '七日内应还',
         dueHint: '未来七天内到期，含今天',
         mine: '我的记录',
-        myLoans: '我的在借',
+        exportLibrary: '导出全馆记录',
+        exportMine: '导出我的记录',
+        exportSelection: '导出筛选结果（{n}）',
+        selectionLimit: '筛选结果超过 10,000 条，请缩小范围后导出。',
+        selectionChanged: '记录范围已变化，请刷新列表后再导出。',
+        myLoans: '在借',
         reserved: '排队中',
         myQueue: '我的排队',
         waiting: '待取图书',
@@ -226,7 +231,7 @@ export default {
         totalBooks: '馆藏总数',
         lowStock: '库存预警',
         noticeTitle: '系统公告',
-        restockTitle: '补货提醒',
+        restockTitle: '可借余量较少',
         today: 'Today'
     },
     auth: {

@@ -3,6 +3,7 @@ package com.npu.lms.controller;
 import com.npu.lms.entity.User;
 import com.npu.lms.service.RecordService;
 import com.npu.lms.dto.RecordDTO;
+import com.npu.lms.dto.RecordExportRequest;
 import com.npu.lms.dto.PopularBookDTO;
 import com.npu.lms.dto.ActiveUserDTO;
 import com.npu.lms.dto.PeakTimeDTO;
@@ -77,7 +78,16 @@ public class RecordController {
     @GetMapping("/export/excel")
     public ResponseEntity<InputStreamResource> exportRecordsExcel(@AuthenticationPrincipal User user,
                                                                   HttpServletResponse response) throws IOException {
-        List<RecordDTO> records = recordService.getRecordsForUser(user);
+        return excel(recordService.getRecordsForUser(user));
+    }
+
+    @PostMapping("/export/excel")
+    public ResponseEntity<InputStreamResource> exportSelectedRecordsExcel(
+            @AuthenticationPrincipal User user, @RequestBody RecordExportRequest request) throws IOException {
+        return excel(recordService.recordsForExport(user, request.recordIds(), !Boolean.FALSE.equals(request.mineOnly())));
+    }
+
+    private ResponseEntity<InputStreamResource> excel(List<RecordDTO> records) throws IOException {
         String filename = "borrow_records_" + LocalDate.now() + ".xlsx";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString())

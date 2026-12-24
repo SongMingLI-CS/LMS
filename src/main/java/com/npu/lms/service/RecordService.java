@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -57,6 +58,26 @@ public class RecordService {
         List<BorrowRecord> records = hasLibraryScope(user)
                 ? recordRepository.findAll() : recordRepository.findByUserId(user.getId());
         return records.stream().map(RecordService::toDto).toList();
+    }
+
+    // Bound the synchronous IN query and the in-memory workbook for a filtered export.
+    static final int MAX_EXPORT_SELECTION = 10_000;
+
+    @Transactional(readOnly = true)
+    public List<RecordDTO> recordsForExport(User actor, List<Long> ids, boolean mineOnly) {
+        boolean library = hasLibraryScope(actor) && !mineOnly;
+        if (ids == null || ids.isEmpty() || ids.size() > MAX_EXPORT_SELECTION
+                || ids.stream().anyMatch(id -> id == null || id <= 0) || new HashSet<>(ids).size() != ids.size()) {
+            throw new IllegalArgumentException("请提供 1 至 10000 条不重复的记录号");
+        }
+        var records = library ? recordRepository.findByIdIn(ids)
+                : recordRepository.findByIdInAndUserId(ids, actor.getId());
+        var byId = records.stream().collect(Collectors.toMap(BorrowRecord::getId, RecordService::toDto));
+        // Do not distinguish inaccessible records from missing ones or download a partial result.
+        if (byId.size() != ids.size() || !byId.keySet().containsAll(ids)) {
+            throw new CirculationConflictException("记录范围已变化，请刷新列表后重试");
+        }
+        return ids.stream().map(byId::get).toList();
     }
 
     public RecordDTO borrowBook(Long bookId, User actor) {

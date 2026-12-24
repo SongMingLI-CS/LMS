@@ -40,6 +40,11 @@ export default {
         dueSoon: 'Due soon',
         dueHint: 'Due within seven days, including today',
         mine: 'My records',
+        exportLibrary: 'Export all records',
+        exportMine: 'Export my records',
+        exportSelection: 'Export matches ({n})',
+        selectionLimit: 'Narrow your selection to 10,000 records or fewer before exporting.',
+        selectionChanged: 'The selection has changed. Refresh the list before exporting.',
         myLoans: 'On loan',
         reserved: 'Queued',
         myQueue: 'My requests',
@@ -223,12 +228,12 @@ export default {
     },
     dash: {
         hello: 'Hello, {name}',
-        myBorrow: 'My Loans',
+        myBorrow: 'My loans',
         myReserve: 'My Holds',
         totalBooks: 'Total Collection',
         lowStock: 'Low Stock',
         noticeTitle: 'Announcements',
-        restockTitle: 'Restock Alerts',
+        restockTitle: 'Low availability',
         today: 'Today'
     },
     auth: {

@@ -49,6 +49,7 @@ public class AuditAspect {
 
     // 拦截数据导出（敏感操作）
     @Pointcut("execution(* com.npu.lms.controller.RecordController.exportRecordsExcel(..)) || " +
+              "execution(* com.npu.lms.controller.RecordController.exportSelectedRecordsExcel(..)) || " +
               "execution(* com.npu.lms.controller.AnalysisController.export*(..))")
     public void exportPointcut() {}
 

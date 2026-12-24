@@ -296,3 +296,47 @@ describe('书目编辑冲突', () => {
         root.unmount()
     })
 })
+
+describe('筛选结果导出', () => {
+    it('馆员只导出本人筛选记录，按列表顺序包含下一页，不回退到全馆导出', async () => {
+        const mine = Array.from({ length: 14 }, (_, i) => ({ ...loan, id: 200 + i }))
+        const { root } = workspace(Records, 'records', 'admin', [...mine, { ...loan, id: 302, userId: 45 }, pending])
+        const download = root.get('[data-export-records]')
+        expect(download.text()).toContain('导出全馆记录')
+        await root.get('[data-mine]').trigger('click')
+        expect(root.text()).toContain('个人借阅与预约记录')
+        await root.get('[data-filter="borrowed"]').trigger('click')
+        expect(root.findAll('[data-record]')).toHaveLength(12)
+        expect(download.text()).toContain('导出筛选结果')
+        expect(download.text()).toContain('14')
+        vi.mocked(api.post).mockRejectedValueOnce({ response: { status: 409 } })
+        await download.trigger('click')
+        await flushPromises()
+        expect(api.post).toHaveBeenCalledWith(
+            '/api/records/export/excel',
+            { recordIds: mine.map((r) => r.id), mineOnly: true },
+            { responseType: 'blob' }
+        )
+        expect(api.get).not.toHaveBeenCalled()
+        await root.get('[data-filter="returned"]').trigger('click')
+        expect(download.attributes('disabled')).toBeDefined()
+        root.unmount()
+    })
+    it('读者搜索仅提交匹配的记录号，列表为空或过大时不下载', async () => {
+        const { root, s } = workspace(Records, 'records', 'user', [loan, pending])
+        const download = root.get('[data-export-records]')
+        expect(download.text()).toContain('导出我的记录')
+        await root.get('input[type=search]').setValue('#31')
+        vi.mocked(api.post).mockRejectedValueOnce({ response: { status: 400 } })
+        await download.trigger('click')
+        await flushPromises()
+        expect(api.post).toHaveBeenCalledWith('/api/records/export/excel', { recordIds: [31], mineOnly: true }, { responseType: 'blob' })
+        await root.get('input[type=search]').setValue('春潮')
+        s.borrowRecords = Array.from({ length: 10001 }, (_, i) => ({ ...loan, id: 300 + i }))
+        await flushPromises()
+        expect(download.attributes('disabled')).toBeDefined()
+        expect(root.text()).toContain('缩小')
+        expect(api.get).not.toHaveBeenCalled()
+        root.unmount()
+    })
+})

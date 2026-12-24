@@ -485,12 +485,14 @@ export const useLms = defineStore(
             )
         }
 
-        const handleDownload = async (url, filename) => {
+        const handleDownload = async (url, filename, selection = null) => {
             if (!loggedIn.value || downloading.value) return false
             const signal = sessionSignal()
             downloading.value = true
             try {
-                const { data } = await api.get(url, { responseType: 'blob' })
+                const { data } = selection
+                    ? await api.post(url, selection, { responseType: 'blob' })
+                    : await api.get(url, { responseType: 'blob' })
                 if (signal.aborted) return false
                 const link = document.createElement('a')
                 const objectURL = URL.createObjectURL(data)
@@ -505,14 +507,17 @@ export const useLms = defineStore(
                 }
                 showMessage(translate('toast.success'), translate('toast.downloadStarted'))
                 return true
-            } catch {
-                if (!signal.aborted) showMessage(translate('toast.failed'), translate('toast.exportFailed'), 'error')
+            } catch (error) {
+                if (!signal.aborted) {
+                    const message = selection && error.response?.status === 409 ? 'ui.selectionChanged' : 'toast.exportFailed'
+                    showMessage(translate('toast.failed'), translate(message), 'error')
+                }
                 return false
             } finally {
                 if (!signal.aborted) downloading.value = false
             }
         }
-        const handleExportExcel = () => handleDownload('/api/records/export/excel', 'records.xlsx')
+        const handleExportExcel = (selection = null) => handleDownload('/api/records/export/excel', 'records.xlsx', selection)
         const handleExportAnalysis = (part, name) => isAdmin.value && handleDownload(`/api/analysis/export/${part}`, name)
         // 计算属性
         const visiblePages = computed(() => {
