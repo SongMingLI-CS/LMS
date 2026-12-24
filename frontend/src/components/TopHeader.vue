@@ -1,32 +1,52 @@
 <template>
-<header class="h-16 flex items-center justify-between px-6 sticky top-0 z-40">
-                <div class="flex items-center">
-                    <button @click="isSidebarOpen = !isSidebarOpen" class="p-2.5 rounded-xl hover:bg-slate-100/80 text-slate-500 transition-colors"><ion-icon name="menu-outline" class="text-2xl"></ion-icon></button>
-                    <div class="ml-4 flex items-center gap-2.5">
-                        <span class="w-2 h-2 rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 inline-block"></span>
-                        <h2 class="text-lg font-bold text-slate-800">{{ $t(currentPageTitle) }}</h2>
-                    </div>
-                </div>
-                <div class="flex items-center gap-3">
-                    <LangSwitch />
-                    <div class="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-500 bg-white/70 border border-slate-200/70 rounded-full pl-3 pr-4 py-1.5 backdrop-blur">
-                        <ion-icon name="calendar-clear-outline" class="text-slate-400"></ion-icon>{{ new Date().toLocaleDateString($i18n.locale === 'en' ? 'en-US' : 'zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }) }}
-                    </div>
-                    <div class="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white flex items-center justify-center text-xs font-bold shadow-glow ring-2 ring-white/60">{{ currentUser.name.charAt(0) }}</div>
-                </div>
-            </header>
+    <header class="masthead">
+        <div class="masthead-inner">
+            <button
+                v-if="narrow"
+                id="toggle-menu"
+                type="button"
+                class="icon-btn"
+                :aria-label="$t('ui.menu')"
+                aria-controls="sidenav"
+                :aria-expanded="drawer"
+                @click="$emit('toggle')"
+            >
+                <ion-icon name="menu-outline" />
+            </button>
+            <RouterLink class="identity" to="/" :aria-label="$t('page.dashboard')"
+                ><BrandMark /><strong>{{ $t('ui.brand') }}</strong></RouterLink
+            >
+            <nav v-if="!narrow" class="navigation" :aria-label="$t('common.mainNav')">
+                <RouterLink
+                    v-for="item in pages"
+                    :key="item.id"
+                    :to="PAGE_PATHS[item.id]"
+                    :title="$t(item.titleKey)"
+                    :class="{ active: s.currentPage === item.id }"
+                    >{{ $t(item.titleKey) }}</RouterLink
+                >
+            </nav>
+            <div class="utilities">
+                <LangSwitch />
+                <RouterLink class="identity-link" to="/profile" :title="$t('page.profile')" :aria-label="$t('page.profile')">
+                    <ion-icon name="person-outline" /><span>{{ $t('dash.hello', { name }) }}</span>
+                </RouterLink>
+                <button v-if="!narrow" class="sign-out icon-btn" type="button" :title="$t('common.logout')" @click="s.handleLogout()">
+                    <ion-icon name="log-out-outline" /><span class="sr-only">{{ $t('common.logout') }}</span>
+                </button>
+            </div>
+        </div>
+    </header>
 </template>
-
-<script lang="ts">
+<script setup lang="ts">
+import { computed } from 'vue'
 import { useLms } from '../lms'
-import { bindStore } from '../utils/store-bindings'
+import { PAGE_PATHS } from '../router'
 import LangSwitch from './ui/LangSwitch.vue'
-export default {
-  name: 'TopHeader',
-  components: { LangSwitch },
-  setup() {
-    const s = useLms()
-    return { ...bindStore(s) }
-  }
-}
+import BrandMark from './ui/BrandMark.vue'
+defineProps<{ drawer: boolean; narrow: boolean }>()
+defineEmits<{ toggle: [] }>()
+const s = useLms()
+const name = computed(() => s.currentUser?.name || s.currentUser?.username || '')
+const pages = computed(() => s.visiblePages.filter((item) => item.id !== 'profile'))
 </script>

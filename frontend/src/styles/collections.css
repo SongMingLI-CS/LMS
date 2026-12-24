@@ -1,0 +1,330 @@
+.table-panel {
+    position: relative;
+}
+.search-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 19px 0;
+    border-top: 2px solid var(--navy);
+}
+.search-row .search {
+    flex: 1;
+}
+.search-row .subject-field {
+    width: 16%;
+}
+.search-row select {
+    width: auto;
+    max-width: 25%;
+}
+.search-row.compact {
+    padding-bottom: 12px;
+}
+.search-row.compact .search {
+    max-width: 510px;
+}
+.progress-line {
+    position: absolute;
+    width: 100%;
+    height: 2px;
+    background-color: var(--wash);
+    overflow: hidden;
+}
+.progress-line:after {
+    content: '';
+    display: block;
+    width: 40%;
+    height: 100%;
+    background: #174b7b;
+    animation: search-progress 1.1s ease-in-out infinite;
+}
+@keyframes search-progress {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(250%);
+    }
+}
+.tag {
+    display: inline;
+    font-size: var(--small);
+    font-weight: 550;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.tag.dim {
+    color: #5e6974;
+}
+.tag.ok {
+    color: #21684f;
+}
+.tag.blue {
+    color: var(--accent);
+}
+.tag.danger {
+    color: var(--error);
+}
+.tag.amber {
+    color: #895519;
+}
+
+.listing {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    table-layout: fixed;
+}
+.listing th,
+.listing td {
+    padding: 15px 12px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+.listing th {
+    color: #4d6072;
+    text-align: left;
+    font-weight: 550;
+    font-size: var(--small);
+    background: #f2f5f8;
+    padding-block: 12px;
+}
+.listing :is(td, th):first-child {
+    padding-left: 24px;
+}
+.listing :is(td, th):last-child {
+    padding-right: 24px;
+}
+.listing:not(.logs) :is(td, th):last-child {
+    text-align: right;
+}
+.listing tbody tr:hover {
+    background: #f7f9fc;
+}
+.listing .actions {
+    justify-content: flex-end;
+    gap: 6px;
+}
+.listing small {
+    margin-top: 4px;
+}
+.listing .numeral {
+    font-variant-numeric: tabular-nums;
+}
+.listing .tag {
+    font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+.catalog-table th:nth-child(1) {
+    width: 36%;
+}
+.catalog-table th:nth-child(2) {
+    width: 24%;
+}
+.catalog-table th:nth-child(3) {
+    width: 17%;
+}
+.book-name {
+    font-weight: 650;
+    font-size: 15px;
+    color: var(--navy);
+}
+.catalog-table .book-cover {
+    width: 42px;
+}
+.record-table th:first-child {
+    width: 26%;
+}
+.record-table .tag {
+    padding-inline: 7px;
+}
+.record-table .numeral {
+    font-size: var(--small);
+}
+.accounts th:nth-child(2) {
+    width: 27%;
+}
+.accounts th:nth-child(4) {
+    width: 16%;
+}
+.accounts th:nth-child(5) {
+    width: 20%;
+}
+.accounts .actions {
+    gap: 16px;
+}
+.logs th:first-child {
+    border-top-left-radius: var(--radius);
+    width: 22%;
+}
+.logs th:nth-child(2) {
+    width: 16%;
+}
+.logs th:last-child {
+    border-top-right-radius: var(--radius);
+    width: 39%;
+}
+.logs td {
+    font-size: var(--small);
+    line-height: 1.7;
+}
+.pager,
+.pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--small);
+    color: var(--quiet);
+}
+.pager {
+    justify-content: space-between;
+    padding: 14px 0;
+}
+.pages {
+    margin-left: auto;
+}
+.pages .icon-btn {
+    min-width: 34px;
+    min-height: 34px;
+    border: 1px solid var(--line);
+}
+.pages .icon-btn ion-icon {
+    font-size: 16px;
+}
+
+.tabs {
+    display: flex;
+    gap: 22px;
+    overflow-x: auto;
+    padding: 0;
+    scrollbar-width: thin;
+}
+.tabs button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 3px solid transparent;
+    color: var(--quiet);
+    padding: 11px 1px;
+    white-space: nowrap;
+    font-size: var(--small);
+}
+.tabs button:focus-visible {
+    outline-offset: -3px;
+}
+.tabs button b {
+    font-size: var(--small);
+    color: inherit;
+    padding: 1px 2px;
+    background: transparent;
+    border-radius: var(--radius);
+}
+.tabs button:is(:hover, [aria-pressed='true']) {
+    color: var(--accent);
+}
+.tabs button[aria-pressed='true'] {
+    border-color: var(--accent);
+    font-weight: 600;
+}
+.tabs button[aria-pressed='true'] b {
+    background: var(--wash);
+}
+.desk {
+    display: grid;
+    gap: 42px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+    align-items: start;
+}
+.loan-picker,
+.queue {
+    border-top: 2px solid var(--navy);
+    padding-top: 20px;
+}
+.loan-picker .section-head {
+    padding: 21px 0 13px;
+    border-bottom: 1px solid var(--line);
+}
+.selections {
+    display: grid;
+}
+.choice {
+    width: 100%;
+    border-bottom: 1px solid var(--line);
+    padding: 15px 12px;
+    text-align: left;
+    gap: 13px;
+}
+.choice ion-icon {
+    font-size: 20px;
+    color: var(--quiet);
+}
+.choice:not(:disabled):hover {
+    background: #f6f9fc;
+}
+.choice[aria-pressed='true'] {
+    background-color: var(--wash);
+    box-shadow: inset 3px 0 var(--accent);
+}
+.choice[aria-pressed='true'] ion-icon {
+    color: var(--accent);
+}
+.choice .right {
+    max-width: 42%;
+}
+.return-slip {
+    position: sticky;
+    top: 12px;
+    background: #f2f5f8;
+    border-top: 2px solid var(--navy);
+    padding: 24px;
+}
+.return-slip .section-head {
+    margin-bottom: 20px;
+}
+.return-slip .section-head ion-icon {
+    color: var(--accent);
+}
+.return-slip [data-return-summary] h3 {
+    font-size: var(--heading);
+}
+.return-slip .note {
+    margin: 12px 0 16px;
+}
+.queue .section-head {
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+.segmented {
+    display: flex;
+    gap: 3px;
+    border-radius: var(--radius);
+    padding: 4px;
+    background: var(--wash);
+}
+.segmented button {
+    padding: 7px 14px;
+    border-radius: var(--radius);
+    font-size: var(--small);
+    color: #40556c;
+}
+.segmented button[aria-pressed='true'] {
+    background: white;
+    box-shadow: 0 1px 4px #12263817;
+    color: var(--accent);
+    font-weight: 600;
+}
+.queue-row {
+    gap: 19px;
+}
+.queue-row .cell-copy:first-of-type {
+    flex: 1.4;
+}
+.queue-row > :last-child {
+    max-width: 24%;
+}
+.queue .pager,
+.loan-picker .pager {
+    padding: 16px 0 0;
+}

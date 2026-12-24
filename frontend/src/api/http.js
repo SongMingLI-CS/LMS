@@ -1,52 +1,75 @@
 import axios from 'axios'
+import { sessionSignal, endSession, invalidateLocalSession } from './session.js'
 
-// 会话持久化存储键（与 pinia-plugin-persistedstate 中 useLms 的 persist 配置保持一致）
-export const SESSION_KEY = 'lms-session'
+export { SESSION_KEY } from './session.js'
+const options = { baseURL: '/', timeout: 8000 }
+export const api = axios.create(options)
 
-// 单一 axios 实例：请求自动附加 Bearer Token，401 静默刷新访问令牌
-export const api = axios.create({ baseURL: '/', timeout: 8000 })
+// 同步绑定调用时的身份。注销请求只用原令牌发一次，不跟随业务请求一起取消。
+api.interceptors.request.use(
+    (config) => {
+        const token = localStorage.getItem('token')
+        if (token && config.url?.startsWith('/api/')) config.headers.Authorization = `Bearer ${token}`
+        if (config.url !== '/api/auth/logout') config.signal = sessionSignal()
+        return config
+    },
+    undefined,
+    { synchronous: true }
+)
 
-api.interceptors.request.use((config) => {
-    const token = localStorage.getItem('token')
-    if (token) config.headers.Authorization = `Bearer ${token}`
-    return config
-})
+// 同一会话共享轮换。旧响应及清理回调都不能修改新会话的令牌或刷新请求。
+let refreshing = null
+const rotatedToken = new WeakMap()
+async function refresh(signal, refreshToken) {
+    try {
+        const { data } = await axios.post('/api/auth/refresh', { refreshToken }, { ...options, signal })
+        if (signal.aborted || localStorage.getItem('refreshToken') !== refreshToken) throw new axios.CanceledError()
+        if (!data?.token) throw new Error('Missing access token')
+        localStorage.setItem('token', data.token)
+        rotatedToken.set(signal, data.token)
+        if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken)
+    } catch (error) {
+        if (!signal.aborted && localStorage.getItem('refreshToken') === refreshToken && [400, 401, 403].includes(error.response?.status))
+            endSession()
+        throw error
+    } finally {
+        if (refreshing?.signal === signal) refreshing = null
+    }
+}
 
-// P0: 401 自动刷新访问令牌（共享单次刷新请求，避免并发重复刷新）
-let refreshPromise = null
 api.interceptors.response.use(
     (response) => response,
     async (error) => {
         const original = error.config
-        const status = error.response?.status
+        const signal = original?.signal
+        if (
+            error.response?.status !== 401 ||
+            !signal ||
+            signal.aborted ||
+            original._retry ||
+            !original.url?.startsWith('/api/') ||
+            original.url.startsWith('/api/auth/')
+        )
+            throw error
+
         const refreshToken = localStorage.getItem('refreshToken')
-        if (status === 401 && original && !original._retry && refreshToken) {
-            original._retry = true
-            if (!refreshPromise) {
-                refreshPromise = axios
-                    .post('/api/auth/refresh', { refreshToken }, { baseURL: '/', timeout: 8000 })
-                    .then((res) => {
-                        localStorage.setItem('token', res.data.token)
-                        if (res.data.refreshToken) localStorage.setItem('refreshToken', res.data.refreshToken)
-                        return res.data.token
-                    })
-                    .finally(() => {
-                        refreshPromise = null
-                    })
-            }
-            try {
-                const newToken = await refreshPromise
-                original.headers = original.headers || {}
-                original.headers.Authorization = `Bearer ${newToken}`
-                return api(original)
-            } catch (e) {
-                localStorage.removeItem('token')
-                localStorage.removeItem('refreshToken')
-                localStorage.removeItem(SESSION_KEY) // 会话失效时同时清除持久化的登录态，避免刷新循环
-                window.location.reload()
-                return Promise.reject(e)
-            }
+        const token = localStorage.getItem('token')
+        if (!refreshToken || !token) {
+            endSession()
+            throw error
         }
-        return Promise.reject(error)
+        original._retry = true
+        // 迟到的 401 只可重用本会话轮换出的新令牌。另一标签页可能已换人，
+        // 此时 storage 事件尚未送达，不能用新用户的凭据重放旧请求。
+        if (original.headers.Authorization === `Bearer ${token}`) {
+            if (refreshing?.signal !== signal) refreshing = { signal, promise: refresh(signal, refreshToken) }
+            await refreshing.promise
+        }
+        if (signal.aborted) throw new axios.CanceledError()
+        if (rotatedToken.get(signal) !== localStorage.getItem('token')) {
+            invalidateLocalSession()
+            throw new axios.CanceledError()
+        }
+        return api(original)
     }
 )

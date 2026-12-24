@@ -78,9 +78,7 @@ describe('BooksView 图书表格', () => {
                     { id: 2, title: '活着', author: '余华', isbn: 'B2', cover: '', available: 1 }
                 ]
             })
-            vi.mocked(api.get).mockResolvedValue(
-                page([{ id: 2, title: '活着', author: '余华', isbn: 'B2', cover: '', available: 1 }])
-            )
+            vi.mocked(api.get).mockResolvedValue(page([{ id: 2, title: '活着', author: '余华', isbn: 'B2', cover: '', available: 1 }]))
             const wrapper = mountView(BooksView, pinia)
             await wrapper.find('input').setValue('活着')
             await vi.advanceTimersByTimeAsync(400)
@@ -99,8 +97,11 @@ describe('BooksView 图书表格', () => {
     it('分页：loadBooks 请求指定页并更新页码/总数展示', async () => {
         const { pinia, store } = boot({ page: 'manageBooks', user: ADMIN, books: [] })
         vi.mocked(api.get).mockResolvedValue(
-            page([{ id: 21, title: '第二页图书', author: 'x', isbn: 'C3', cover: '', available: 1 }],
-                { number: 1, totalPages: 3, totalElements: 41 })
+            page([{ id: 21, title: '第二页图书', author: 'x', isbn: 'C3', cover: '', available: 1 }], {
+                number: 1,
+                totalPages: 3,
+                totalElements: 41
+            })
         )
         const wrapper = mountView(BooksView, pinia)
         await store.loadBooks(1)
@@ -202,7 +203,8 @@ describe('UsersView 用户表格', () => {
         expect(rows[1].text()).toContain('管理员')
         expect(rows[2].text()).toContain('张三')
         expect(rows[2].text()).toContain('编辑')
-        expect(rows[2].text()).toContain('删除')
+        expect(rows[2].text()).toContain('停用')
+        expect(rows[2].text()).not.toContain('删除')
     })
 
     it('用户搜索走后端接口（不在前端做全表过滤）', async () => {
@@ -216,9 +218,7 @@ describe('UsersView 用户表格', () => {
                     { id: 2, username: 'stu001', name: '张三', role: 'user' }
                 ]
             })
-            vi.mocked(api.get).mockResolvedValue(
-                page([{ id: 2, username: 'stu001', name: '张三', role: 'user' }])
-            )
+            vi.mocked(api.get).mockResolvedValue(page([{ id: 2, username: 'stu001', name: '张三', role: 'user' }]))
             const wrapper = mountView(UsersView, pinia)
             await wrapper.find('input').setValue('stu001')
             await vi.advanceTimersByTimeAsync(400)
@@ -236,7 +236,7 @@ describe('UsersView 用户表格', () => {
 })
 
 describe('BorrowManageView 借还/预约面板', () => {
-    it('展示待处理预约的图书与预约人并可批准', () => {
+    it('展示预约图书、读者与分配待取操作', () => {
         const { pinia } = boot({
             page: 'manageBorrow',
             user: ADMIN,
@@ -246,10 +246,10 @@ describe('BorrowManageView 借还/预约面板', () => {
         })
         const wrapper = mountView(BorrowManageView, pinia)
         expect(wrapper.text()).toContain('图书归还')
-        expect(wrapper.find('input[placeholder="ISBN / 图书 ID"]').exists()).toBe(true)
+        expect(wrapper.get('[data-desk-search]').attributes('placeholder')).toContain('记录号')
         expect(wrapper.text()).toContain('三体')
         expect(wrapper.text()).toContain('李四')
-        const approve = wrapper.findAll('button').find((w) => w.text().includes('批准'))
+        const approve = wrapper.findAll('button').find((w) => w.text().includes('分配待取'))
         expect(approve).toBeTruthy()
     })
 
@@ -260,4 +260,3 @@ describe('BorrowManageView 借还/预约面板', () => {
         expect(wrapper.text()).toContain('暂无待办预约')
     })
 })
-

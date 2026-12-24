@@ -3,11 +3,22 @@
 // roleLabelKey/statusLabelKey 返回 i18n key 供模板随语言切换。
 
 export function getCleanRole(r) {
-    return (r || 'ROLE_USER').replace(/ROLE_/gi, '').toLowerCase()
+    // 仅允许一个可选 ROLE_ 前缀，其他值均不授予管理能力。
+    const value = typeof r === 'string' ? r.toLowerCase() : ''
+    if (value === 'admin' || value === 'role_admin') return 'admin'
+    if (value === 'superadmin' || value === 'role_superadmin') return 'superadmin'
+    return 'user'
 }
 
 const ROLE_NAME = { user: '用户', admin: '管理员', superadmin: '超级管理员' }
-const STATUS_LABEL = { borrowed: '借阅中', returned: '已归还', reserved: '已预约', awaiting_pickup: '待取书', overdue: '已逾期' }
+const STATUS_LABEL = {
+    borrowed: '借阅中',
+    returned: '已归还',
+    reserved: '已预约',
+    awaiting_pickup: '待取书',
+    overdue: '已逾期',
+    expired: '已失效'
+}
 
 export function getRoleName(r) {
     return ROLE_NAME[getCleanRole(r)] || '未知'
@@ -26,7 +37,8 @@ export function statusLabelKey(s) {
 }
 
 export function isOverdue(d) {
-    return new Date(d) < new Date(new Date().toISOString().split('T')[0])
+    if (!d) return false
+    const today = new Date()
+    const date = new Date(`${String(d).slice(0, 10)}T00:00:00`)
+    return date.getTime() < today.setHours(0, 0, 0, 0)
 }
-
-

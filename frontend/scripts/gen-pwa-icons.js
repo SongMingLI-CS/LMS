@@ -46,38 +46,43 @@ function makePng(size, rgba) {
         raw[y * (size * 4 + 1)] = 0 // filter none
         rgba.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4)
     }
-    return Buffer.concat([
-        sig,
-        chunk('IHDR', ihdr),
-        chunk('IDAT', deflateSync(raw, { level: 9 })),
-        chunk('IEND', Buffer.alloc(0))
-    ])
+    return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))])
 }
 
-// 品牌渐变：indigo (#6366f1) → violet (#a855f7)，掩码图四周留白边
-function gradientRgba(size, safeInset = 0) {
+// 图标与页面使用同一个书脊标记。可遮罩图标的画布保持不透明。
+function libraryMark(size, maskable) {
     const buf = Buffer.alloc(size * size * 4)
-    const inset = Math.round(size * safeInset)
-    const top = { r: 99, g: 102, b: 241 }
-    const bottom = { r: 168, g: 85, b: 247 }
+    const scale = maskable ? 0.57 : 0.71
+    function ink(x, y) {
+        x = (x - 24) / scale + 24
+        y = (y - 24) / scale + 24
+        if (y >= 40.75 && y < 43.25) return x >= 2 && x < 46
+        if (y >= 9 && y < 39 && ((x >= 2 && x < 7) || (x >= 18 && x < 23))) return true
+        if (x >= 10 && x < 15 && y >= 5 && y < 35) return true
+        const dx = x - ((y - 10) * 9) / 28.5
+        return (y >= 9 && y < 38 && dx >= 25 && dx < 30.5) || (y >= 7 && y < 36 && dx >= 33 && dx < 38)
+    }
     for (let y = 0; y < size; y++) {
-        const t = y / (size - 1 || 1)
-        const r = Math.round(top.r + (bottom.r - top.r) * t)
-        const g = Math.round(top.g + (bottom.g - top.g) * t)
-        const b = Math.round(top.b + (bottom.b - top.b) * t)
         for (let x = 0; x < size; x++) {
-            const o = (y * size + x) * 4
-            const inside = x >= inset && x < size - inset && y >= inset && y < size - inset
-            buf[o] = r
-            buf[o + 1] = g
-            buf[o + 2] = b
-            buf[o + 3] = inside ? 255 : 0
+            let coverage = 0
+            for (const a of [0.25, 0.75]) {
+                for (const b of [0.25, 0.75]) {
+                    if (ink(((x + a) * 48) / size, ((y + b) * 48) / size)) coverage++
+                }
+            }
+            const pos = (y * size + x) * 4
+            for (const [i, base] of [16, 59, 104].entries()) buf[pos + i] = Math.round(base + ((255 - base) * coverage) / 4)
+            buf[pos + 3] = 255
         }
     }
     return buf
 }
 
-writeFileSync(join(outDir, 'icon-192.png'), makePng(192, gradientRgba(192)))
-writeFileSync(join(outDir, 'icon-512.png'), makePng(512, gradientRgba(512)))
-writeFileSync(join(outDir, 'icon-512-maskable.png'), makePng(512, gradientRgba(512, 0.12)))
-console.log('PWA icons generated in', outDir)
+for (const [size, maskable] of [
+    [192, false],
+    [512, false],
+    [512, true]
+]) {
+    const name = 'icon-' + size + (maskable ? '-maskable' : '') + '.png'
+    writeFileSync(join(outDir, name), makePng(size, libraryMark(size, maskable)))
+}

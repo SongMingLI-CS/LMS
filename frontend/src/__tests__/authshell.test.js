@@ -77,8 +77,18 @@ describe('AuthShell 登录表单', () => {
         expect(localStorage.getItem('refreshToken')).toBe('rt-1')
     })
 
-    it('登录失败时展示错误提示', async () => {
-        vi.mocked(api.post).mockRejectedValue(new Error('Network Error'))
+    it('登录网络故障可重试，不误报账号密码错误', async () => {
+        vi.mocked(api.post).mockRejectedValueOnce(new Error('Network Error'))
+        const { wrapper, store } = await mountAuth()
+        await wrapper.find('form').trigger('submit')
+        await flushPromises()
+        expect(store.loginError).toBe('网络异常，请检查连接')
+        expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+        expect(store.currentUser).toBeNull()
+    })
+
+    it('登录凭据不匹配时展示错误提示', async () => {
+        vi.mocked(api.post).mockRejectedValue({ response: { status: 401 } })
         const { wrapper, store } = await mountAuth()
         await wrapper.find('input[type="text"]').setValue('stu001')
         await wrapper.find('input[type="password"]').setValue('wrong-pass')

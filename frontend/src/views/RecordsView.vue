@@ -1,38 +1,175 @@
 <template>
-<section v-if="currentPage === 'records'">
-                            <div class="glass-card rounded-2xl overflow-hidden">
-                                <div class="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between">
-                                    <h3 class="font-bold text-slate-900 flex items-center gap-2"><span class="w-1 h-4 rounded bg-gradient-to-b from-indigo-500 to-fuchsia-500 inline-block"></span>{{ $t('records.title') }}</h3>
-                                    <span class="text-xs px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-600 font-semibold">{{ $t('common.unitRecords', { n: filteredRecords.length }) }}</span>
-                                </div>
-                                <div class="overflow-x-auto">
-                                <table class="w-full text-left text-sm">
-                                    <thead class="bg-slate-100/70 text-slate-500 uppercase text-xs"><tr><th class="px-6 py-3.5">{{ $t('records.colBook') }}</th><th class="px-6 py-3.5">{{ $t('records.colBorrowed') }}</th><th class="px-6 py-3.5">{{ $t('records.colDue') }}</th><th class="px-6 py-3.5">{{ $t('records.colStatus') }}</th><th class="px-6 py-3.5 text-right">{{ $t('records.colActions') }}</th></tr></thead>
-                                    <tbody class="divide-y divide-slate-100">
-                                    <tr v-for="r in filteredRecords" :key="r.id" class="hover:bg-indigo-50/40 transition-colors">
-                                        <td class="px-6 py-3.5 font-semibold text-slate-800">{{ r.bookTitle }}</td>
-                                        <td class="px-6 py-3.5 text-slate-500">{{ r.borrowDate }}</td>
-                                        <td class="px-6 py-3.5 text-slate-500">{{ r.dueDate }}</td>
-                                        <td class="px-6 py-3.5"><span :class="['px-2.5 py-1 rounded-full text-xs font-semibold', r.status==='borrowed' ? (isOverdue(r.dueDate) ? 'bg-rose-50 text-rose-500' : 'bg-indigo-50 text-indigo-600') : r.status==='returned' ? 'bg-emerald-50 text-emerald-600' : r.status==='reserved' ? 'bg-amber-50 text-amber-600' : r.status==='awaiting_pickup' ? 'bg-violet-50 text-violet-600' : 'bg-slate-100 text-slate-600']">{{ $t(statusLabelKey(r.status)) }}</span></td>
-                                        <td class="px-6 py-3.5 text-right"><button v-if="r.status==='borrowed' && currentUser.role==='user'" @click="handleRenew(r)" class="px-3 py-1.5 rounded-full bg-indigo-50 text-indigo-600 text-xs font-semibold hover:bg-indigo-100 transition-colors">{{ $t('records.renew') }}</button></td>
-                                    </tr>
-                                    <tr v-if="filteredRecords.length===0"><td colspan="5" class="px-6 py-14 text-center text-slate-400 text-sm">{{ $t('records.empty') }}</td></tr>
-                                    </tbody>
-                                </table>
-                                </div>
+    <section class="stack">
+        <div class="toolbar">
+            <div class="group">
+                <h2>{{ $t(s.isAdmin ? 'ui.staffScope' : 'ui.readerScope') }}</h2>
+                <span class="count">{{ $t('common.unitRecords', { n: s.filteredRecords.length }) }}</span>
+            </div>
+            <div class="group">
+                <button class="btn secondary" :disabled="s.loadingRecords || s.circulationBusy" @click="s.loadRecords()">
+                    <ion-icon name="refresh-outline" />{{ $t('ui.refresh') }}
+                </button>
+                <button class="btn" :disabled="s.downloading || !!s.readingErrors.records" @click="s.handleExportExcel()">
+                    <ion-icon name="download-outline" />{{ $t('common.exportRecords') }}
+                </button>
+            </div>
+        </div>
+        <div class="panel table-panel" :aria-busy="s.loadingRecords">
+            <div class="search-row compact">
+                <div class="search">
+                    <ion-icon name="search-outline" />
+                    <input type="search" v-model="term" :placeholder="hint" :aria-label="hint" />
+                </div>
+                <button v-if="s.isAdmin" class="btn secondary" :aria-pressed="own" @click="own = !own">
+                    <ion-icon :name="own ? 'checkbox' : 'square-outline'" />{{ $t('ui.mine') }}
+                </button>
+            </div>
+            <div class="tabs" role="group" :aria-label="$t('records.colStatus')">
+                <button v-if="state === 'loans' || state === 'soon'" :data-filter="state" aria-pressed="true" @click="selectFilter('all')">
+                    {{ $t(state === 'loans' ? 'ui.allLoans' : 'ui.dueSoon') }} <ion-icon name="close-outline" />
+                </button>
+                <button v-for="key in states" :key="key" :data-filter="key" :aria-pressed="state === key" @click="selectFilter(key)">
+                    {{ $t(key === 'all' ? 'ui.all' : 'status.' + key) }} <b>{{ counts[key] || 0 }}</b>
+                </button>
+            </div>
+            <table class="listing record-table">
+                <thead>
+                    <tr>
+                        <th>{{ $t('records.colBook') }}</th>
+                        <th v-if="s.isAdmin">{{ $t('ui.reader') }}</th>
+                        <th>{{ $t('ui.recordDetails') }}</th>
+                        <th>{{ $t('ui.dateInfo') }}</th>
+                        <th>{{ $t('records.colStatus') }}</th>
+                        <th>{{ $t('records.colActions') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="row in rows" :key="row.id" :data-record="row.id">
+                        <td>
+                            <div class="cell-copy">
+                                <b>{{ row.bookTitle || $t('common.unknownBook') }}</b
+                                ><small>{{ $t('ui.recordLabel', { id: row.id }) }}</small>
                             </div>
-                        </section>
+                        </td>
+                        <td v-if="s.isAdmin">
+                            <span>{{ row.userName || $t('ui.unknown') }}</span
+                            ><small>#{{ row.userId || '—' }}</small>
+                        </td>
+                        <td>
+                            <span class="numeral">{{ row.borrowDate || row.borrowTime?.slice(0, 10) || '—' }}</span>
+                            <small>{{
+                                $t(['borrowed', 'returned'].includes(row.status) ? 'records.colBorrowed' : 'ui.requestedOn')
+                            }}</small>
+                        </td>
+                        <td :class="{ 'text-danger': viewState(row) === 'overdue' }">
+                            <span class="numeral">{{ dateFor(row) || '—' }}</span>
+                            <small v-if="dateFor(row)">{{ $t(dateLabel(row)) }}</small>
+                        </td>
+                        <td>
+                            <LoanTag :state="viewState(row)" />
+                            <small v-if="row.renewalCount">{{ $t('ui.countRenewed', { n: row.renewalCount }) }}</small>
+                        </td>
+                        <td>
+                            <div v-if="isMine(row)" class="actions">
+                                <button
+                                    v-if="viewState(row) === 'borrowed' && row.dueDate"
+                                    :disabled="busy"
+                                    class="btn small secondary"
+                                    :data-renew="row.id"
+                                    @click="s.handleRenew(row)"
+                                >
+                                    {{ $t('records.renew') }}
+                                </button>
+                                <button
+                                    v-else-if="viewState(row) === 'awaiting_pickup' && row.reservationExpiryDate"
+                                    class="btn small"
+                                    :data-pickup="row.id"
+                                    :disabled="busy"
+                                    @click="s.handlePickup(row.id)"
+                                >
+                                    {{ $t('ui.pick') }}
+                                </button>
+                                <span v-else-if="row.status === 'awaiting_pickup'" class="muted">{{
+                                    $t(row.reservationExpiryDate ? 'ui.pickupExpired' : 'ui.missingDate')
+                                }}</span>
+                                <span v-else class="muted">—</span>
+                            </div>
+                            <span v-else class="muted">—</span>
+                        </td>
+                    </tr>
+                    <tr v-if="!rows.length" class="empty-row">
+                        <td :colspan="s.isAdmin ? 6 : 5">
+                            <UIHint
+                                :text="s.loadingRecords ? $t('ui.loading') : $t(s.filteredRecords.length ? 'ui.noMatch' : 'records.empty')"
+                            />
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <PagerBar :page="current" :pages="total" :count="filtered.length" @move="move" />
+        </div>
+    </section>
 </template>
 
-<script lang="ts">
+<script setup lang="ts">
+import { computed, inject, ref, watch } from 'vue'
+import { routerKey } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useLms } from '../lms'
-import { bindStore } from '../utils/store-bindings'
-import { statusLabelKey } from '../utils/helpers'
-export default {
-  name: 'RecordsView',
-  setup() {
-    const s = useLms()
-    return { ...bindStore(s), statusLabelKey }
-  }
+import { dueSoon, displayState, matchesLoan, useLocalPage, useToday, type Loan } from '../utils/reading'
+import UIHint from '../components/UIHint.vue'
+import LoanTag from '../components/ui/LoanTag.vue'
+import PagerBar from '../components/ui/PagerBar.vue'
+const s = useLms()
+const { t } = useI18n()
+const today = useToday()
+const term = ref('')
+const own = ref(false)
+const states = ['all', 'borrowed', 'awaiting_pickup', 'reserved', 'overdue', 'returned', 'expired']
+const props = defineProps<{ initialFilter?: string }>()
+const state = ref('all')
+const router = inject(routerKey, null)
+function selectFilter(key: string) {
+    state.value = key
+    if (!router) return
+    const query = { ...router.currentRoute.value.query, filter: key === 'all' ? undefined : key }
+    void router.replace({ query })
+}
+watch(
+    () => props.initialFilter,
+    (value) => {
+        state.value = [...states, 'loans', 'soon'].includes(value) ? value : 'all'
+    },
+    { immediate: true }
+)
+const hint = computed(() => t(s.isAdmin ? 'ui.staffHint' : 'ui.recordsHint'))
+const busy = computed(() => s.circulationBusy || s.loadingRecords || !!s.readingErrors.records)
+const isMine = (row: Loan) => row.userId != null && row.userId === s.currentUser?.id
+const viewState = (row: Loan) => displayState(row, today.value)
+const matched = computed<Loan[]>(() => s.filteredRecords.filter((r) => (!own.value || isMine(r)) && matchesLoan(r, term.value)))
+const counts = computed(() => {
+    const summary: Record<string, number> = { all: matched.value.length }
+    for (const row of matched.value) {
+        const key = viewState(row)
+        summary[key] = (summary[key] || 0) + 1
+    }
+    return summary
+})
+const filtered = computed(() =>
+    matched.value.filter((r) => {
+        if (state.value === 'loans') return r.status === 'borrowed'
+        if (state.value === 'soon') return dueSoon(r, today.value)
+        return state.value === 'all' || viewState(r) === state.value
+    })
+)
+const { current, total, rows, move } = useLocalPage(() => filtered.value)
+watch([term, own, state], () => move())
+function dateFor(row: Loan) {
+    if (row.status === 'returned') return row.returnDate
+    if (row.status === 'borrowed') return row.dueDate
+    return row.reservationExpiryDate
+}
+function dateLabel(row: Loan) {
+    return row.status === 'returned' ? 'ui.returnedOn' : row.status === 'borrowed' ? 'ui.dueBy' : 'ui.pickBy'
 }
 </script>

@@ -1,0 +1,157 @@
+.sign-in {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 100%;
+    background: white;
+}
+.sign-heading,
+.masthead-inner,
+.page-body {
+    max-width: 1320px;
+    width: 100%;
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+}
+.sign-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 86px;
+}
+.sign-heading .identity span {
+    font-size: var(--body);
+    padding-left: 19px;
+    margin-left: 7px;
+    border-left: 1px solid #bcc6d0;
+    color: #40506a;
+}
+.sign-heading .locale {
+    padding: 10px 0 10px 12px;
+}
+.sign-in footer {
+    color: var(--quiet);
+    text-align: center;
+    padding: 22px;
+    font-size: var(--small);
+}
+.access {
+    isolation: isolate;
+    position: relative;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: min-content;
+    padding: 5vh var(--gutter);
+}
+.reading-hall {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 32% 55%;
+    z-index: -1;
+}
+.credentials {
+    background: white;
+    margin: 0 max(3vw, calc((100% - 1120px) / 2)) 0 auto;
+    padding: 38px 42px;
+    width: min(100%, 448px);
+    border-radius: 4px;
+    box-shadow: 0 8px 40px #13243326;
+    overflow-wrap: anywhere;
+}
+.credentials h2 {
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    font-size: 28px;
+    color: #152e47;
+}
+.heading-help {
+    color: var(--quiet);
+    margin-top: 7px;
+}
+.credentials form {
+    display: grid;
+    gap: 19px;
+    margin-top: 29px;
+}
+.credentials .field,
+.input-wrap {
+    min-height: 48px;
+}
+.input-wrap {
+    padding-inline: 15px 7px;
+}
+.split-label,
+.auth-links {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.code-field:not(:placeholder-shown) {
+    letter-spacing: 0.18em;
+}
+.credentials .btn {
+    min-height: 48px;
+    margin-top: 6px;
+}
+.auth-links {
+    padding-top: 20px;
+    margin-top: 26px;
+    border-top: 1px solid var(--line);
+    color: var(--quiet);
+    font-size: var(--small);
+}
+@media (max-width: 760px) {
+    .sign-heading {
+        min-height: 67px;
+    }
+    .sign-heading .identity span {
+        display: none;
+    }
+    .access {
+        flex-direction: column;
+        justify-content: flex-start;
+        padding: 0;
+    }
+    .reading-hall {
+        position: static;
+        height: clamp(135px, 23vh, 252px);
+        z-index: auto;
+        object-position: 40% 63%;
+    }
+    .credentials {
+        padding: 26px 24px 20px;
+        box-shadow: none;
+        margin: 0 auto;
+        border-radius: 0;
+    }
+    .credentials h2 {
+        font-size: 24px;
+    }
+    .credentials form {
+        margin-top: 23px;
+        gap: 17px;
+    }
+    .credentials input {
+        font-size: 16px;
+    }
+    .auth-links {
+        margin-top: 21px;
+        padding-top: 16px;
+    }
+    .sign-in footer {
+        padding: 16px;
+    }
+}
+@media (max-width: 760px) and (max-height: 630px) {
+    .reading-hall {
+        height: 85px;
+    }
+}

@@ -1,134 +1,208 @@
 <template>
-<transition name='fade'>
-<div v-if="isModalOpen" class="fixed inset-0 z-[70] flex items-center justify-center bg-[#0b1024]/55 backdrop-blur-md" @click.self="closeModal">
-            <div class="glass-modal rounded-2xl w-full max-w-lg p-6 sm:p-7 m-4 max-h-[90vh] overflow-y-auto relative">
-                <button @click="closeModal" class="absolute top-4 right-4 w-8 h-8 inline-flex items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-500 transition-colors text-lg"><ion-icon name="close"></ion-icon></button>
-
-                <div v-if="modalType === 'book'">
-                    <div class="flex items-center gap-3 mb-5">
-                        <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white flex items-center justify-center text-xl shadow-glow flex-shrink-0"><ion-icon :name="currentBook.id ? 'create-outline' : 'add-circle-outline'"></ion-icon></span>
-                        <div>
-                            <h3 class="text-lg font-extrabold text-slate-900">{{ currentBook.id ? $t('modal.book.titleEdit') : $t('modal.book.titleAdd') }}</h3>
-                            <p class="text-xs text-slate-400 mt-0.5">{{ currentBook.id ? $t('modal.book.subEdit') : $t('modal.book.subAdd') }}</p>
-                        </div>
+    <div class="veil" v-if="s.isModalOpen" @mousedown.self="dismiss" @keydown.esc.stop.prevent="dismiss" @keydown.tab="trap">
+        <section role="dialog" ref="panel" class="dialog" tabindex="-1" aria-modal="true" aria-labelledby="modal-title">
+            <div class="section-head">
+                <h2 id="modal-title">{{ $t(title) }}</h2>
+                <button class="icon-btn" :aria-label="$t('ui.close')" type="button" @click="dismiss" :disabled="s.isLoading">
+                    <ion-icon name="close-outline" />
+                </button>
+            </div>
+            <div v-if="s.modalType === 'details'" class="book-preview">
+                <div class="book-row">
+                    <BookCover :title="b.title" :seed="b.id" :cover="b.cover" />
+                    <div class="cell-copy">
+                        <h2>{{ b.title }}</h2>
+                        <p>{{ b.author }}</p>
+                        <small>{{ b.category || $t('ui.unclassified') }}</small>
                     </div>
-                    <form @submit.prevent="handleSaveBook" class="space-y-4">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div class="sm:col-span-2">
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.book.name') }} <span class="text-rose-400">*</span></label>
-                                <input v-model="currentBook.title" :placeholder="$t('modal.book.namePh')" class="w-full px-3.5 py-2.5 border rounded-xl" required>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.book.author') }} <span class="text-rose-400">*</span></label>
-                                <input v-model="currentBook.author" :placeholder="$t('modal.book.authorPh')" class="w-full px-3.5 py-2.5 border rounded-xl" required>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.book.isbn') }} <span class="text-rose-400">*</span></label>
-                                <input v-model="currentBook.isbn" :placeholder="$t('modal.book.isbnPh')" class="w-full px-3.5 py-2.5 border rounded-xl font-mono" required>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.book.stock') }}</label>
-                                <input type="number" v-model.number="currentBook.stock" min="0" class="w-full px-3.5 py-2.5 border rounded-xl" :disabled="!!currentBook.id">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.book.available') }}</label>
-                                <input type="number" v-model.number="currentBook.available" min="0" class="w-full px-3.5 py-2.5 border rounded-xl" :disabled="!!currentBook.id">
-                            </div>
-                            <div class="sm:col-span-2">
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.book.cover') }}</label>
-                                <input v-model="currentBook.cover" :placeholder="$t('modal.book.coverPh')" class="w-full px-3.5 py-2.5 border rounded-xl">
-                            </div>
-                        </div>
-                        <button class="btn-primary w-full mt-2 py-3 rounded-xl font-semibold flex items-center justify-center gap-2"><ion-icon name="checkmark-circle-outline"></ion-icon>{{ $t('common.save') }}</button>
-                    </form>
                 </div>
-
-                <div v-if="modalType === 'user'">
-                    <div class="flex items-center gap-3 mb-5">
-                        <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white flex items-center justify-center text-xl shadow-glow flex-shrink-0"><ion-icon :name="currentUserForm.id ? 'create-outline' : 'person-add-outline'"></ion-icon></span>
-                        <div>
-                            <h3 class="text-lg font-extrabold text-slate-900">{{ currentUserForm.id ? $t('modal.user.titleEdit') : $t('modal.user.titleAdd') }}</h3>
-                            <p class="text-xs text-slate-400 mt-0.5">{{ $t('modal.user.sub') }}</p>
-                        </div>
-                    </div>
-                    <form @submit.prevent="handleSaveUser" class="space-y-4">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.user.username') }} <span class="text-rose-400">*</span></label>
-                                <input v-model="currentUserForm.username" :placeholder="$t('modal.user.usernamePh')" class="w-full px-3.5 py-2.5 border rounded-xl" required>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.user.name') }} <span class="text-rose-400">*</span></label>
-                                <input v-model="currentUserForm.name" :placeholder="$t('modal.user.namePh')" class="w-full px-3.5 py-2.5 border rounded-xl" required>
-                            </div>
-                            <div class="sm:col-span-2">
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.user.email') }} <span class="text-rose-400">*</span></label>
-                                <input type="email" v-model="currentUserForm.email" :placeholder="$t('modal.user.emailPh')" class="w-full px-3.5 py-2.5 border rounded-xl" required>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.user.initPwd') }}</label>
-                                <input type="password" v-model="currentUserForm.password" :placeholder="$t('modal.user.pwdHint')" class="w-full px-3.5 py-2.5 border rounded-xl">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-500 mb-1.5">{{ $t('modal.user.role') }}</label>
-                                <select v-model="currentUserForm.role" class="w-full px-3.5 py-2.5 border rounded-xl bg-white"><option value="user">{{ $t('role.user') }}</option><option value="admin">{{ $t('role.admin') }}</option><option value="superadmin">{{ $t('role.superadmin') }}</option></select>
-                            </div>
-                        </div>
-                        <button class="btn-primary w-full mt-2 py-3 rounded-xl font-semibold flex items-center justify-center gap-2"><ion-icon name="checkmark-circle-outline"></ion-icon>{{ $t('common.save') }}</button>
-                    </form>
-                </div>
-
-                <div v-if="modalType === 'importBooks'">
-                    <div class="flex items-center gap-3 mb-5">
-                        <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-white flex items-center justify-center text-xl shadow-glow flex-shrink-0"><ion-icon name="cloud-upload-outline"></ion-icon></span>
-                        <div>
-                            <h3 class="text-lg font-extrabold text-slate-900">{{ $t('modal.importBooks.title') }}</h3>
-                            <p class="text-xs text-slate-400 mt-0.5">{{ $t('modal.importBooks.sub') }}</p>
-                        </div>
-                    </div>
-                    <div v-if="importResults.success || importResults.failed" class="mb-4 p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm">
-                        <div class="flex items-center gap-3">
-                            <span class="inline-flex items-center gap-1 text-emerald-600 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>{{ $t('modal.importBooks.ok') }} {{ importResults.success }}</span>
-                            <span class="inline-flex items-center gap-1 text-rose-500 font-bold"><span class="w-2 h-2 rounded-full bg-rose-500"></span>{{ $t('modal.importBooks.fail') }} {{ importResults.failed }}</span>
-                        </div>
-                        <ul v-if="importResults.errors.length" class="mt-2.5 space-y-1 list-disc pl-4 text-rose-500 text-xs"><li v-for="(e, idx) in importResults.errors" :key="idx">{{ e }}</li></ul>
-                    </div>
-                    <div class="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-6 text-center hover:border-indigo-300 transition-colors">
-                        <ion-icon name="document-attach-outline" class="text-3xl text-slate-300 mb-2"></ion-icon>
-                        <input type="file" @change="handleFileSelect" accept=".xlsx" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-600 hover:file:bg-indigo-100"/>
-                        <p class="text-[11px] text-slate-400 mt-2">{{ $t('modal.importBooks.hint') }}</p>
-                    </div>
-                    <button @click="handleUploadBooks" :disabled="!selectedFile" class="btn-primary w-full mt-4 py-3 rounded-xl font-semibold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"><ion-icon name="cloud-upload-outline"></ion-icon>{{ $t('modal.importBooks.upload') }}</button>
-                </div>
-
-                <div v-if="modalType === 'password'">
-                    <div class="flex items-center gap-3 mb-5">
-                        <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-400 to-pink-500 text-white flex items-center justify-center text-xl shadow-glow flex-shrink-0"><ion-icon name="key-outline"></ion-icon></span>
-                        <div>
-                            <h3 class="text-lg font-extrabold text-slate-900">{{ $t('modal.password.title') }}</h3>
-                            <p class="text-xs text-slate-400 mt-0.5">{{ $t('modal.password.sub') }}</p>
-                        </div>
-                    </div>
-                    <form @submit.prevent="handleChangePassword" class="space-y-4">
-                        <input type="password" v-model="passwordForm.oldPassword" :placeholder="$t('modal.password.old')" class="w-full px-3.5 py-2.5 border rounded-xl">
-                        <input type="password" v-model="passwordForm.newPassword" :placeholder="$t('modal.password.new')" class="w-full px-3.5 py-2.5 border rounded-xl">
-                        <input type="password" v-model="passwordForm.confirmPassword" :placeholder="$t('modal.password.confirm')" class="w-full px-3.5 py-2.5 border rounded-xl">
-                        <button class="btn-primary w-full py-3 rounded-xl font-semibold flex items-center justify-center gap-2"><ion-icon name="shield-checkmark-outline"></ion-icon>{{ $t('modal.password.doChange') }}</button>
-                    </form>
+                <dl class="details">
+                    <dt>ISBN</dt>
+                    <dd>{{ b.isbn }}</dd>
+                    <dt v-if="b.publisher">{{ $t('ui.publisher') }}</dt>
+                    <dd v-if="b.publisher">{{ b.publisher }}</dd>
+                    <dt>{{ $t('ui.totalBooks') }}</dt>
+                    <dd>{{ $t('ui.summary', { n: b.available, total: b.stock }) }}</dd>
+                </dl>
+                <h3>{{ $t('ui.intro') }}</h3>
+                <p>{{ b.introduction || $t('ui.noDescription') }}</p>
+                <div class="form-foot">
+                    <button class="btn" @click="dismiss">{{ $t('ui.close') }}</button>
                 </div>
             </div>
-        </div>
-</transition>
+            <form v-else @submit.prevent="submit">
+                <template v-if="s.modalType === 'book'">
+                    <label
+                        >{{ $t('modal.book.name') }}<input class="field" name="title" v-model.trim="b.title" maxlength="255" required
+                    /></label>
+                    <div class="pair">
+                        <label
+                            >{{ $t('modal.book.author')
+                            }}<input name="author" class="field" v-model.trim="b.author" maxlength="255" required
+                        /></label>
+                        <label>ISBN<input class="field" name="isbn" v-model.trim="b.isbn" maxlength="255" required /></label>
+                        <label>{{ $t('ui.subject') }}<input class="field" v-model.trim="b.category" maxlength="255" /></label>
+                        <label>{{ $t('ui.publisher') }}<input class="field" v-model.trim="b.publisher" maxlength="255" /></label>
+                        <label
+                            >{{ $t('modal.book.stock')
+                            }}<input
+                                name="stock"
+                                type="number"
+                                class="field"
+                                v-model.number="b.stock"
+                                min="0"
+                                :max="b.id ? undefined : 10000"
+                                step="1"
+                                :readonly="!!b.id"
+                                required
+                        /></label>
+                        <label
+                            >{{ $t('ui.price')
+                            }}<input type="number" class="field" min="0" max="99999999.99" step="0.01" v-model.number="b.price"
+                        /></label>
+                    </div>
+                    <p class="note">{{ $t(b.id ? 'ui.bookHelp' : 'ui.stockHelp') }}</p>
+                    <label>{{ $t('ui.intro') }}<textarea class="field" v-model="b.introduction" maxlength="2048" rows="3" /></label>
+                    <label
+                        >{{ $t('modal.book.cover')
+                        }}<input type="text" class="field" v-model.trim="b.cover" maxlength="255" placeholder="/assets/cover.png"
+                    /></label>
+                </template>
+                <template v-else-if="s.modalType === 'user'">
+                    <label
+                        >{{ $t('modal.user.username')
+                        }}<input
+                            class="field"
+                            name="username"
+                            :readonly="!!u.id"
+                            v-model.trim="u.username"
+                            maxlength="255"
+                            autocomplete="off"
+                            required
+                    /></label>
+                    <p v-if="u.id" class="note">{{ $t(limited ? 'ui.limited' : 'ui.immutable') }}</p>
+                    <label>{{ $t('modal.user.name') }}<input class="field" v-model.trim="u.name" maxlength="255" required /></label>
+                    <label
+                        >{{ $t('modal.user.email')
+                        }}<input class="field" type="email" v-model.trim="u.email" :disabled="limited" maxlength="255"
+                    /></label>
+                    <label
+                        >{{ $t('modal.user.role') }}
+                        <select class="field" v-model="u.role" :disabled="limited || u.id === s.currentUser?.id">
+                            <option value="user">{{ $t('role.user') }}</option>
+                            <option value="admin">{{ $t('role.admin') }}</option>
+                            <option value="superadmin">{{ $t('role.superadmin') }}</option>
+                        </select>
+                    </label>
+                    <label v-if="!limited"
+                        >{{ $t(u.id ? 'auth.newPassword' : 'modal.user.initPwd') }}
+                        <input
+                            type="password"
+                            class="field"
+                            v-model="u.password"
+                            :placeholder="u.id ? $t('modal.user.pwdHint') : ''"
+                            autocomplete="new-password"
+                            :required="!u.id"
+                        />
+                    </label>
+                </template>
+                <template v-else-if="s.modalType === 'importBooks'">
+                    <p>{{ $t('ui.importHelp') }}</p>
+                    <label class="file-choice"
+                        >{{ $t('ui.chooseFile') }}
+                        <input type="file" accept=".xlsx" @change="s.handleFileSelect" required />
+                    </label>
+                    <p class="note">{{ $t('ui.importLimit') }}</p>
+                    <div v-if="s.importResults.errors.length" class="error-msg" role="alert">
+                        <b>{{ $t('ui.uploadFailed') }}</b>
+                        <ul>
+                            <li v-for="(message, index) in s.importResults.errors" :key="index">{{ message }}</li>
+                        </ul>
+                    </div>
+                </template>
+                <template v-else-if="s.modalType === 'password'">
+                    <p class="note">{{ $t('ui.passwordNote') }}</p>
+                    <label
+                        >{{ $t('modal.password.old')
+                        }}<input
+                            type="password"
+                            class="field"
+                            v-model="s.passwordForm.oldPassword"
+                            required
+                            autocomplete="current-password"
+                    /></label>
+                    <label
+                        >{{ $t('modal.password.new')
+                        }}<input type="password" class="field" v-model="s.passwordForm.newPassword" required autocomplete="new-password"
+                    /></label>
+                    <label
+                        >{{ $t('modal.password.confirm')
+                        }}<input
+                            type="password"
+                            class="field"
+                            v-model="s.passwordForm.confirmPassword"
+                            required
+                            autocomplete="new-password"
+                    /></label>
+                </template>
+                <div class="form-foot">
+                    <button type="button" class="btn secondary" :disabled="s.isLoading" @click="dismiss">{{ $t('common.cancel') }}</button>
+                    <button type="submit" class="btn" :disabled="s.isLoading || (s.modalType === 'importBooks' && !s.selectedFile)">
+                        {{ $t(s.isLoading ? 'ui.loading' : s.modalType === 'importBooks' ? 'modal.importBooks.upload' : 'common.save') }}
+                    </button>
+                </div>
+            </form>
+        </section>
+    </div>
 </template>
-
-<script lang="ts">
+<script setup lang="ts">
+import { ref, computed, watch, nextTick } from 'vue'
 import { useLms } from '../lms'
-import { bindStore } from '../utils/store-bindings'
-export default {
-  name: 'Modal',
-  setup() {
-    const s = useLms()
-    return { ...bindStore(s) }
-  }
+import BookCover from './ui/BookCover.vue'
+const s = useLms()
+const b = s.currentBook
+const u = s.currentUserForm
+const limited = computed(() => u.id && s.getUserById(u.id)?.verified === false)
+const title = computed(
+    () =>
+        ({
+            user: u.id ? 'modal.user.titleEdit' : 'modal.user.titleAdd',
+            book: b.id ? 'modal.book.titleEdit' : 'modal.book.titleAdd',
+            password: 'modal.password.title',
+            importBooks: 'modal.importBooks.title',
+            details: 'ui.bookMeta'
+        })[s.modalType]
+)
+const panel = ref<HTMLElement | null>(null)
+let previous: HTMLElement | null
+watch(
+    () => s.isModalOpen,
+    async (open) => {
+        if (open) previous = document.activeElement as HTMLElement
+        await nextTick()
+        if (open) (panel.value?.querySelector<HTMLElement>('input:not([readonly]):not([disabled])') || panel.value)?.focus()
+        else previous?.focus()
+    }
+)
+function trap(event: KeyboardEvent) {
+    const items = panel.value?.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea')
+    if (!items?.length) return
+    const [first, last] = [items[0], items[items.length - 1]]
+    if (
+        (event.shiftKey && (document.activeElement === first || document.activeElement === panel.value)) ||
+        (!event.shiftKey && document.activeElement === last)
+    ) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+    }
+}
+function dismiss() {
+    if (!s.isLoading) s.closeModal()
+}
+function submit() {
+    const action = { user: s.handleSaveUser, book: s.handleSaveBook, password: s.handleChangePassword, importBooks: s.handleUploadBooks }[
+        s.modalType
+    ]
+    if (action && !s.isLoading) void action()
 }
 </script>

@@ -1,32 +1,79 @@
 <template>
-<section v-if="currentPage === 'manageUsers'">
-                            <div class="glass-card rounded-2xl p-4 mb-5 flex flex-col md:flex-row gap-4 md:items-center justify-between">
-                                <div class="relative flex-1 max-w-md">
-                                    <ion-icon name="search" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></ion-icon>
-                                    <input v-model="userSearchQuery" :placeholder="$t('users.searchPh')" class="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl outline-none">
-                                </div>
-                                <button @click="openUserModal(null)" class="btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-1.5 self-start md:self-auto"><ion-icon name="person-add-outline"></ion-icon>{{ $t('users.add') }}</button>
+    <section v-if="s.isSuperAdmin" class="stack">
+        <div class="toolbar">
+            <div>
+                <h2>{{ $t('page.manageUsers') }}</h2>
+                <p class="note">{{ $t('ui.roleGuide') }}</p>
+            </div>
+            <button class="btn" @click="s.openUserModal(null)"><ion-icon name="person-add-outline" />{{ $t('users.add') }}</button>
+        </div>
+        <div class="panel table-panel">
+            <form class="search-row" role="search" @submit.prevent="s.loadUsers(0)">
+                <div class="search">
+                    <ion-icon name="search-outline" />
+                    <input
+                        v-model="s.userSearchQuery"
+                        type="search"
+                        :placeholder="$t('users.searchPh')"
+                        :aria-label="$t('users.searchPh')"
+                    />
+                </div>
+                <button class="btn secondary">{{ $t('ui.search') }}</button>
+            </form>
+            <table class="listing accounts">
+                <thead>
+                    <tr>
+                        <th>{{ $t('users.colName') }}</th>
+                        <th>{{ $t('users.colUsername') }}</th>
+                        <th>{{ $t('users.colRole') }}</th>
+                        <th>{{ $t('ui.userStatus') }}</th>
+                        <th>{{ $t('users.colActions') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="u in s.filteredUsers" :key="u.id">
+                        <td>
+                            <b>{{ u.name || u.username }}</b>
+                            <span v-if="u.id === s.currentUser?.id" class="count">{{ $t('ui.myself') }}</span
+                            ><small>#{{ u.id }}</small>
+                        </td>
+                        <td>
+                            {{ u.username }}<small>{{ u.email || '—' }}</small>
+                        </td>
+                        <td>{{ u.disabled ? '—' : $t(roleLabelKey(u.role)) }}</td>
+                        <td>
+                            <span class="tag" :class="u.disabled ? 'dim' : u.verified ? 'ok' : 'amber'">{{
+                                $t(u.disabled ? 'ui.disabled' : u.verified ? 'ui.active' : 'ui.unverified')
+                            }}</span>
+                        </td>
+                        <td>
+                            <div class="actions" v-if="!u.disabled">
+                                <button :data-edit-user="u.id" class="link" @click="s.openUserModal(u)">{{ $t('users.edit') }}</button>
+                                <button
+                                    class="link destructive"
+                                    v-if="u.id !== s.currentUser?.id"
+                                    :data-disable-user="u.id"
+                                    @click="s.handleDeleteUser(u)"
+                                >
+                                    {{ $t('ui.disable') }}
+                                </button>
                             </div>
-                            <div class="glass-card rounded-2xl overflow-hidden">
-                                <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100/70 text-slate-500 uppercase text-xs"><tr><th class="px-6 py-3.5">{{ $t('users.colUsername') }}</th><th class="px-6 py-3.5">{{ $t('users.colName') }}</th><th class="px-6 py-3.5">{{ $t('users.colRole') }}</th><th class="px-6 py-3.5 text-right">{{ $t('users.colActions') }}</th></tr></thead><tbody class="divide-y divide-slate-100"><tr v-for="u in filteredUsers" :key="u.id" class="hover:bg-indigo-50/40 transition-colors"><td class="px-6 py-3.5 font-mono text-slate-700">{{ u.username }}</td><td class="px-6 py-3.5"><span class="inline-flex items-center gap-2.5"><span class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-400 to-fuchsia-500 text-white text-xs font-bold flex items-center justify-center">{{ (u.name||'?').charAt(0) }}</span><span class="font-semibold text-slate-800">{{ u.name }}</span></span></td><td class="px-6 py-3.5"><span class="px-2.5 py-1 rounded-full text-xs font-semibold" :class="u.role==='superadmin' ? 'bg-violet-50 text-violet-600' : u.role==='admin' ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-600'">{{ $t(roleLabelKey(u.role)) }}</span></td><td class="px-6 py-3.5 text-right whitespace-nowrap"><button @click="openUserModal(u)" class="px-3 py-1.5 rounded-full bg-indigo-50 text-indigo-600 text-xs font-semibold hover:bg-indigo-100 transition-colors mr-2">{{ $t('users.edit') }}</button><button @click="handleDeleteUser(u)" class="px-3 py-1.5 rounded-full bg-rose-50 text-rose-500 text-xs font-semibold hover:bg-rose-100 transition-colors">{{ $t('users.delete') }}</button></td></tr><tr v-if="filteredUsers.length===0"><td colspan="4" class="px-6 py-14 text-center text-slate-400 text-sm">{{ $t('users.empty') }}</td></tr></tbody></table></div>
-                                <div class="px-6 py-4 border-t border-slate-200/80 flex items-center justify-between bg-white/40">
-                                    <button @click="loadUsers(userPage-1)" :disabled="userPage<=0 || isLoading" class="px-4 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-600 transition-colors disabled:opacity-40 disabled:pointer-events-none">{{ $t('audit.prev') }}</button>
-                                    <span class="text-xs text-slate-500 font-medium">{{ $t('common.pageLabel', { page: userPage+1, total: userTotalPages }) }} · {{ $t('common.unitRecords', { n: userTotalElements }) }}</span>
-                                    <button @click="loadUsers(userPage+1)" :disabled="userPage>=userTotalPages-1 || isLoading" class="px-4 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-600 transition-colors disabled:opacity-40 disabled:pointer-events-none">{{ $t('audit.next') }}</button>
-                                </div>
-                            </div>
-                        </section>
+                            <span v-else class="muted">—</span>
+                        </td>
+                    </tr>
+                    <tr v-if="!s.filteredUsers.length" class="empty-row">
+                        <td colspan="5"><UIHint :text="$t('users.empty')" /></td>
+                    </tr>
+                </tbody>
+            </table>
+            <PagerBar :page="s.userPage" :pages="s.userTotalPages" :count="s.userTotalElements" @move="s.loadUsers" />
+        </div>
+    </section>
 </template>
-
-<script lang="ts">
+<script setup lang="ts">
 import { useLms } from '../lms'
-import { bindStore } from '../utils/store-bindings'
 import { roleLabelKey } from '../utils/helpers'
-export default {
-  name: 'UsersView',
-  setup() {
-    const s = useLms()
-    return { ...bindStore(s), roleLabelKey }
-  }
-}
+import PagerBar from '../components/ui/PagerBar.vue'
+import UIHint from '../components/UIHint.vue'
+const s = useLms()
 </script>

@@ -1,74 +1,195 @@
 <template>
-<section v-if="currentPage === 'dashboard'">
-                            <div class="glass-card rounded-3xl p-6 sm:p-8 mb-7 relative overflow-hidden">
-                                <div class="absolute -right-16 -top-20 w-72 h-72 rounded-full opacity-30 blur-3xl pointer-events-none" style="background: radial-gradient(circle, #818cf8, transparent 70%);"></div>
-                                <div class="absolute right-24 -bottom-24 w-56 h-56 rounded-full opacity-25 blur-3xl pointer-events-none" style="background: radial-gradient(circle, #e879f9, transparent 70%);"></div>
-                                <div class="relative flex flex-col md:flex-row md:items-center justify-between gap-5">
-                                    <div class="flex items-start gap-4">
-                                        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white flex items-center justify-center text-2xl shadow-glow flex-shrink-0">
-                                            <ion-icon name="sparkles-outline"></ion-icon>
-                                        </div>
-                                        <div>
-                                            <h2 class="text-xl font-extrabold text-slate-900">{{ $t('dash.hello', { name: currentUser.name }) }}</h2>
-                                            <p class="text-sm text-slate-500 mt-1">{{ $t('dash.welcome') }}</p>
-                                            <div class="mt-2.5 flex flex-wrap items-center gap-2">
-                                                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100">
-                                                    <ion-icon name="shield-checkmark-outline"></ion-icon>{{ $t(roleLabelKey(currentUser.role)) }}
-                                                </span>
-                                                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100">
-                                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>{{ $t('common.systemOk') }}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="hidden lg:flex flex-col items-end text-right">
-                                        <p class="text-[11px] uppercase tracking-widest text-slate-400 font-semibold">{{ $t('dash.today') }}</p>
-                                        <p class="text-sm font-bold text-slate-700">{{ new Date().toLocaleDateString('zh-CN', { year:'numeric', month:'long', day:'numeric', weekday:'long' }) }}</p>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-7">
-                                <StatCard :label="$t('dash.myBorrow')" :value="myBorrowCount" icon="book-outline" icon-class="bg-gradient-to-br from-indigo-500 to-violet-500" glow="bg-gradient-to-br from-indigo-500 to-violet-500" />
-                                <StatCard :label="$t('dash.myReserve')" :value="myReservationCount" icon="bookmark-outline" icon-class="bg-gradient-to-br from-amber-400 to-orange-500" glow="bg-gradient-to-br from-amber-400 to-orange-500" />
-                                <template v-if="currentUser.role !== 'user'">
-                                    <StatCard :label="$t('dash.totalBooks')" :value="totalBookCount" icon="library-outline" icon-class="bg-gradient-to-br from-emerald-400 to-teal-500" glow="bg-gradient-to-br from-emerald-400 to-teal-500" />
-                                    <StatCard :label="$t('dash.lowStock')" :value="lowStockBooks.length" icon="alert-circle-outline" icon-class="bg-gradient-to-br from-rose-500 to-pink-500" glow="bg-gradient-to-br from-rose-500 to-pink-500" :value-class="lowStockBooks.length>0 ? 'text-rose-500' : 'text-slate-900'" />
-                                </template>
-                            </div>
-                            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                                <div class="lg:col-span-2 glass-card rounded-2xl p-6">
-                                    <h3 class="text-base font-bold text-slate-900 mb-4 flex items-center gap-2"><span class="w-1 h-4 rounded bg-gradient-to-b from-indigo-500 to-fuchsia-500 inline-block"></span>{{ $t('dash.noticeTitle') }}</h3>
-                                    <div class="text-sm text-slate-600 leading-relaxed p-5 bg-white/60 rounded-2xl border border-slate-200/70">
-                                        {{ $t('dash.greetBack', { name: currentUser.name }) }}<br />
-                                        {{ $t('dash.yourRole', { role: $t(roleLabelKey(currentUser.role)) }) }}<br />
-                                        {{ $t('dash.sysOk') }}
-                                    </div>
-                                </div>
-                                <div v-if="currentUser.role !== 'user' && lowStockBooks.length > 0" class="glass-card rounded-2xl p-6">
-                                    <h3 class="text-base font-bold text-slate-900 mb-4 flex items-center gap-2"><span class="w-1 h-4 rounded bg-gradient-to-b from-rose-500 to-orange-400 inline-block"></span>{{ $t('dash.restockTitle') }} <span class="ml-1 text-xs bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-bold">{{ lowStockBooks.length }}</span></h3>
-                                    <ul class="space-y-2.5">
-                                        <li v-for="book in lowStockBooks.slice(0,5)" :key="book.id" class="flex justify-between items-center text-sm py-1.5 px-2 -mx-2 rounded-lg hover:bg-white/70 transition-colors">
-                                            <span class="text-slate-600 truncate w-2/3">{{ book.title }}</span>
-                                            <span class="font-mono text-rose-500 font-bold text-xs bg-rose-50 px-2 py-0.5 rounded-full">{{ $t('common.unitCopies', { n: book.available }) }}</span>
-                                        </li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </section>
+    <section class="dashboard">
+        <div class="catalog-line">
+            <h1>{{ $t('ui.collection') }}</h1>
+            <form role="search" class="quick-search" data-catalog-search @submit.prevent="search">
+                <ion-icon name="search-outline" />
+                <input type="search" :aria-label="$t('ui.booksHint')" v-model="term" :placeholder="$t('ui.booksHint')" />
+                <button type="submit" class="btn">{{ $t('ui.search') }}</button>
+            </form>
+            <button class="link" @click="entireCatalog">
+                {{ $t('ui.availableNav')
+                }}<span v-if="!s.loadingBooks && !s.readingErrors.books">{{ $t('ui.count', { n: s.totalBookCount }) }}</span>
+                <ion-icon name="arrow-forward-outline" />
+            </button>
+        </div>
+        <div class="home-grid">
+            <section class="ledger" :aria-busy="s.loadingRecords">
+                <div class="section-head">
+                    <h2>{{ $t(s.isAdmin ? 'ui.staffTasks' : 'dash.myBorrow') }}</h2>
+                    <button
+                        class="icon-btn"
+                        type="button"
+                        :title="$t('ui.refresh')"
+                        :aria-label="$t('ui.refresh')"
+                        :disabled="busy"
+                        @click="s.fetchAllData()"
+                    >
+                        <ion-icon name="refresh-outline" />
+                    </button>
+                </div>
+                <div class="scope-tabs" role="group" :aria-label="$t('records.colStatus')">
+                    <button
+                        v-for="tab in tabs"
+                        :key="tab.key"
+                        :data-scope="tab.key"
+                        :aria-pressed="scope === tab.key"
+                        @click="choice = tab.key"
+                    >
+                        {{ $t(tab.label) }} <b>{{ unknown ? '…' : tab.items.length }}</b>
+                    </button>
+                </div>
+                <p v-if="scope === 'soon'" class="note">{{ $t('ui.dueHint') }}</p>
+                <UIHint
+                    v-if="!tasks.length"
+                    :text="unknown ? $t(s.loadingRecords ? 'ui.loading' : 'ui.loadFailed') : $t('ui.noTasks')"
+                    icon="reader-outline"
+                />
+                <div v-for="r in tasks" :key="r.id" class="ledger-entry" :data-task="r.id">
+                    <BookCover :title="r.bookTitle" :seed="r.bookId" :cover="s.getBookById(r.bookId)?.cover" />
+                    <div class="cell-copy">
+                        <b>{{ r.bookTitle || $t('common.unknownBook') }}</b>
+                        <small v-if="s.isAdmin">{{ r.userName || $t('ui.unknown') }} · {{ $t('ui.readerNo', { id: r.userId }) }}</small>
+                        <small v-else>{{ $t('ui.recordLabel', { id: r.id }) }}</small>
+                    </div>
+                    <div class="when" :class="{ 'text-danger': viewState(r) === 'overdue' }">
+                        <template v-if="r.status === 'borrowed'">
+                            <b>{{ distance(r.dueDate) }}</b>
+                            <small>{{ $t('ui.dueBy') }} {{ r.dueDate || $t('ui.missingDate') }}</small>
+                        </template>
+                        <template v-else-if="r.status === 'awaiting_pickup'">
+                            <b>{{ $t('status.' + viewState(r)) }}</b>
+                            <small>{{ $t('ui.pickBy') }} {{ r.reservationExpiryDate || $t('ui.missingDate') }}</small>
+                        </template>
+                        <template v-else>
+                            <b>{{ $t('status.reserved') }}</b>
+                            <small
+                                >{{ $t('ui.requestedOn') }} {{ r.borrowDate || r.borrowTime?.slice(0, 10) || $t('ui.missingDate') }}</small
+                            >
+                        </template>
+                    </div>
+                    <div class="entry-action">
+                        <button v-if="s.isAdmin && r.status === 'borrowed'" class="link" @click="locate(r)">
+                            {{ $t('ui.checkIn') }} <ion-icon name="chevron-forward-outline" />
+                        </button>
+                        <button
+                            v-else-if="r.userId === s.currentUser?.id && viewState(r) === 'borrowed' && r.dueDate"
+                            class="btn small secondary"
+                            :disabled="busy || unknown"
+                            :data-renew="r.id"
+                            @click="s.handleRenew(r)"
+                        >
+                            {{ $t('records.renew') }}
+                        </button>
+                        <button
+                            v-else-if="r.userId === s.currentUser?.id && viewState(r) === 'awaiting_pickup' && r.reservationExpiryDate"
+                            class="btn small"
+                            :disabled="busy || unknown"
+                            :data-pickup="r.id"
+                            @click="s.handlePickup(r.id)"
+                        >
+                            {{ $t('ui.pick') }}
+                        </button>
+                        <RouterLink v-else-if="s.isAdmin" class="link" :to="{ path: '/borrow', query: { queue: r.status } }"
+                            >{{ $t('ui.viewQueue') }} <ion-icon name="chevron-forward-outline"
+                        /></RouterLink>
+                    </div>
+                </div>
+                <div class="ledger-links">
+                    <button data-open-records class="link" @click="openRecords">
+                        {{ $t('ui.matchingRecords') }} <ion-icon name="arrow-forward-outline" />
+                    </button>
+                    <RouterLink class="link" :to="s.isAdmin ? '/borrow' : '/records'">{{
+                        $t(s.isAdmin ? 'ui.goDesk' : 'ui.viewAll')
+                    }}</RouterLink>
+                </div>
+            </section>
+            <section class="home-catalog">
+                <div class="section-head">
+                    <h2>{{ $t(s.isAdmin ? 'dash.restockTitle' : filtered ? 'ui.lastSearch' : 'ui.onShelf') }}</h2>
+                    <RouterLink class="link" to="/books">{{ $t('ui.availableNav') }}<ion-icon name="arrow-forward-outline" /></RouterLink>
+                </div>
+                <p v-if="s.isAdmin" class="note">{{ $t('ui.lowStockHint') }}</p>
+                <UIHint
+                    v-if="!titles.length"
+                    icon="library-outline"
+                    :text="$t(s.loadingBooks ? 'ui.loading' : s.isAdmin ? 'ui.noLow' : 'books.empty')"
+                />
+                <button class="mini-title" v-for="book in titles" :key="book.id" @click="searchTitle(book)">
+                    <BookCover :seed="book.id" :title="book.title" :cover="book.cover" />
+                    <span class="cell-copy"
+                        ><b>{{ book.title }}</b
+                        ><small>{{ book.author }}</small></span
+                    >
+                    <span class="quantity" :class="{ 'text-danger': book.available === 0 }">{{
+                        $t(book.available ? 'books.remaining' : 'books.outOfStock', { n: book.available })
+                    }}</span>
+                </button>
+            </section>
+        </div>
+    </section>
 </template>
-
-<script lang="ts">
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useLms } from '../lms'
-import StatCard from '../components/ui/StatCard.vue'
-import { bindStore } from '../utils/store-bindings'
-import { roleLabelKey } from '../utils/helpers'
-
-export default {
-  name: 'DashboardView',
-  components: { StatCard },
-  setup() {
-    const s = useLms()
-    return { ...bindStore(s), roleLabelKey }
-  }
+import { useToday, dayDistance, displayState, dueSoon, type Loan } from '../utils/reading'
+import BookCover from '../components/ui/BookCover.vue'
+import UIHint from '../components/UIHint.vue'
+const s = useLms()
+const { t } = useI18n()
+const router = useRouter()
+const term = ref('')
+const today = useToday()
+const choice = ref('')
+const viewState = (row: Loan) => displayState(row, today.value)
+const unknown = computed(() => !!s.readingErrors.records || s.loadingRecords)
+const busy = computed(() => s.circulationBusy || s.loadingRecords)
+const byDate = (a: Loan, b: Loan) =>
+    (a.dueDate || a.reservationExpiryDate || '9999').localeCompare(b.dueDate || b.reservationExpiryDate || '9999') || a.id - b.id
+const tabs = computed(() => {
+    const loans: Loan[] = s.filteredRecords.filter((r) => r.status === 'borrowed').sort(byDate)
+    const borrowed = { key: 'loans', label: s.isAdmin ? 'ui.allLoans' : 'ui.myLoans', items: loans }
+    const late = { key: 'overdue', label: 'ui.overdue', items: loans.filter((r) => viewState(r) === 'overdue') }
+    const due = { key: 'soon', label: 'ui.dueSoon', items: loans.filter((r) => dueSoon(r, today.value)) }
+    const pickup = {
+        key: 'awaiting_pickup',
+        label: 'ui.waiting',
+        items: s.awaitingPickups.filter((r) => viewState(r) === 'awaiting_pickup').sort(byDate)
+    }
+    const queue = { key: 'reserved', label: 'ui.reserved', items: s.pendingReservations }
+    return s.isAdmin ? [late, queue, pickup, borrowed] : [borrowed, due, pickup, queue]
+})
+const scope = computed(() => choice.value || tabs.value.find((tab) => tab.items.length)?.key || tabs.value[0].key)
+const tasks = computed<Loan[]>(() => tabs.value.find((item) => item.key === scope.value)?.items.slice(0, 6) || [])
+const filtered = computed(() => !!s.bookSearchQuery || !!s.bookCategory)
+const titles = computed(() =>
+    (s.isAdmin ? [...s.lowStockBooks].sort((a, b) => a.available - b.available || a.id - b.id) : s.books).slice(0, 5)
+)
+function distance(date?: string) {
+    const n = dayDistance(date, today.value)
+    return n == null ? t('ui.missingDate') : n === 0 ? t('ui.dueToday') : t(n < 0 ? 'ui.overdueDays' : 'ui.daysLeft', { n: Math.abs(n) })
+}
+function locate(row: Loan) {
+    void router.push({ path: '/borrow', query: { record: String(row.id) } })
+}
+function openRecords() {
+    void router.push({ path: '/records', query: { filter: scope.value } })
+}
+function entireCatalog() {
+    void s.clearBookSearch()
+    void router.push('/books')
+}
+function search() {
+    s.bookSearchQuery = term.value.trim()
+    s.bookCategory = ''
+    s.bookSort = 'id,asc'
+    void s.loadBooks(0)
+    void router.push('/books')
+}
+function searchTitle(book) {
+    term.value = book.isbn || book.title
+    search()
 }
 </script>
