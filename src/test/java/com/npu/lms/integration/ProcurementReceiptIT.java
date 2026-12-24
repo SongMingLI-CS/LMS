@@ -66,6 +66,10 @@ class ProcurementReceiptIT extends LocalHttpFixture {
     void twoReceiptsAddStockOnceAndServeWaitingReaderFirst() throws Exception {
         String isbn = UUID.randomUUID().toString();
         long id = create(isbn, 0).path("id").asLong();
+        var former = enroll("USER");
+        long skipped = json(call(former, "POST", "/api/records/reserve", Map.of("bookId", id)), 200)
+                .path("id").asLong();
+        jdbc.update("UPDATE users SET role='DISABLED', is_verified=0 WHERE id=?", former.id);
         var reader = enroll("USER");
         long pending = json(call(reader, "POST", "/api/records/reserve", Map.of("bookId", id)), 200)
                 .path("id").asLong();
@@ -76,6 +80,7 @@ class ProcurementReceiptIT extends LocalHttpFixture {
         assertThat(results.stream().map(HttpResponse::statusCode)).containsExactlyInAnyOrder(200, 409);
         assertThat(count("SELECT stock FROM books WHERE id=?", id)).isEqualTo(2);
         assertThat(count("SELECT available FROM books WHERE id=?", id)).isOne();
+        assertThat(count("SELECT COUNT(*) FROM borrow_records WHERE id=? AND status='awaiting_pickup'", skipped)).isZero();
         assertThat(count("SELECT COUNT(*) FROM borrow_records WHERE id=? AND status='awaiting_pickup'", pending)).isOne();
         assertThat(count("SELECT COUNT(*) FROM book_items WHERE book_id=?", id)).isEqualTo(2);
         assertThat(count("SELECT COUNT(*) FROM book_batches b JOIN purchase_order_items i " +

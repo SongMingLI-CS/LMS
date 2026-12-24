@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.DisabledException;
@@ -54,6 +55,7 @@ class AccountBoundaryTest {
     @BeforeEach
     void init() {
         ReflectionTestUtils.setField(service, "userRepository", users);
+        ReflectionTestUtils.setField(service, "events", mock(ApplicationEventPublisher.class));
         ReflectionTestUtils.setField(service, "passwordEncoder", mock(PasswordEncoder.class));
         ReflectionTestUtils.setField(service, "tokenService", tokens);
         ReflectionTestUtils.setField(service, "emailService", mail);

@@ -121,7 +121,7 @@ class CirculationCommandTest {
     void surplusStockIsOfferedToOlderQueueBeforeOrdinaryLoan() {
         book.setAvailable(2);
         BorrowRecord first = row(10, "reserved", other);
-        when(records.countByBookIdAndStatus(2L, "reserved")).thenReturn(1L);
+        when(records.eligibleQueueSize(2L)).thenReturn(1L);
         when(records.lockQueue(2L, TWO)).thenReturn(List.of(first));
         assertThat(service.borrowBook(2L, reader).getStatus()).isEqualTo("borrowed");
         assertThat(first.getStatus()).isEqualTo("awaiting_pickup");
@@ -133,7 +133,7 @@ class CirculationCommandTest {
     void noQueueJumpOrDoubleDecrementForLastCopy() {
         book.setAvailable(1);
         BorrowRecord first = row(10, "reserved", other);
-        when(records.countByBookIdAndStatus(2L, "reserved")).thenReturn(1L);
+        when(records.eligibleQueueSize(2L)).thenReturn(1L);
         when(records.lockQueue(2L, ONE)).thenReturn(List.of(first));
         assertThatThrownBy(() -> service.borrowBook(2L, reader)).isInstanceOf(CirculationConflictException.class);
         assertThat(book.getAvailable()).isOne();

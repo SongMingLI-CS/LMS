@@ -136,7 +136,7 @@ public class RecordService {
 
     private boolean canBorrowFreely(Book book) {
         return book.getAvailable() > 0
-                && book.getAvailable() > recordRepository.countByBookIdAndStatus(book.getId(), RESERVED);
+                && book.getAvailable() > recordRepository.eligibleQueueSize(book.getId());
     }
 
     private void checkQuota(User reader) {
@@ -231,13 +231,19 @@ public class RecordService {
             return false;
         }
         BorrowRecord record = lockRecord(location.get(), false);
-        if (!AWAITING_PICKUP.equals(record.getStatus()) || record.getReservationExpiryDate() == null
-                || !record.getReservationExpiryDate().isBefore(cutoff)) {
+        boolean held = AWAITING_PICKUP.equals(record.getStatus());
+        boolean overdue = held && record.getReservationExpiryDate() != null
+                && record.getReservationExpiryDate().isBefore(cutoff);
+        boolean disabled = record.getUser().isDisabled() && (held || RESERVED.equals(record.getStatus()));
+        if (!overdue && !disabled) {
             return false;
         }
         record.setStatus(EXPIRED);
         record.setReservationExpiryDate(null);
-        allocator.releaseOne(record.getBook(), LocalDate.now(clock));
+        // 仅待取实际占用一册，普通排队结束不会增加公共库存。
+        if (held) {
+            allocator.releaseOne(record.getBook(), LocalDate.now(clock));
+        }
         return true;
     }
 

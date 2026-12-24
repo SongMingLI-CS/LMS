@@ -8,6 +8,7 @@ import com.npu.lms.security.AccountRole;
 import com.npu.lms.security.RegisterRequest;
 import com.npu.lms.security.TokenService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -32,6 +33,9 @@ public class UserService {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private ApplicationEventPublisher events;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -173,6 +177,8 @@ public class UserService {
         return userRepository.save(user);
     }
 
+    record AccountDisabled(Long userId) {}
+
     /** 保留用户主键、用户名、邮箱和借阅关联。重复停用不再增加会话版本。 */
     @Transactional
     public boolean deleteUser(Long id) {
@@ -191,6 +197,7 @@ public class UserService {
             user.clearVerificationCode();
             revokeSessions(user);
             userRepository.save(user);
+            events.publishEvent(new AccountDisabled(id));
         }
         return true;
     }

@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.annotation.DirtiesContext;
 
 import java.net.ProxySelector;
 import java.net.URI;
@@ -26,6 +27,8 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** No request, token or credential is printed, including when an assertion fails. */
+// Each integration suite gets its own loopback server and real per-IP login budget.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class LocalHttpFixture {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -147,6 +148,7 @@ class IdentityFlowTest {
                 Optional.of(AccountBoundaryTest.account(1L, "manager", "ROLE_SUPERADMIN")));
         var service = new UserService();
         setField(service, "userRepository", users);
+        setField(service, "events", mock(ApplicationEventPublisher.class));
         setField(service, "tokenService", tokens);
         assertTrue(service.deleteUser(2L));
         verify(users, never()).deleteById(any());

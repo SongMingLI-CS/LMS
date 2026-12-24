@@ -15,6 +15,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -95,7 +97,6 @@ public interface BorrowRecordRepository extends JpaRepository<BorrowRecord, Long
     @Query("select r from BorrowRecord r where r.id = :id")
     Optional<BorrowRecord> lockById(@Param("id") Long id);
 
-    long countByBookIdAndStatus(Long bookId, String status);
     long countByUserIdAndStatus(Long userId, String status);
 
     @Query("""
@@ -104,25 +105,28 @@ public interface BorrowRecordRepository extends JpaRepository<BorrowRecord, Long
             """)
     List<BorrowRecord> activeForReader(@Param("bookId") Long bookId, @Param("userId") Long userId, Pageable page);
 
+    // 外层锁定排队记录。用子查询读取已提交的角色，避免 FOR UPDATE 联表逆序锁住其他读者。
+    String ELIGIBLE_QUEUE = """
+            from BorrowRecord r where r.book.id = :bookId and r.status = 'reserved'
+              and (select u.role from User u where u.id = r.user.id) <> 'DISABLED'
+            """;
+
+    @Query("select count(r) " + ELIGIBLE_QUEUE)
+    long eligibleQueueSize(@Param("bookId") Long bookId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-            select r from BorrowRecord r where r.book.id = :bookId and r.status = 'reserved'
-            order by r.borrowTime, r.id
-            """)
+    @Query("select r " + ELIGIBLE_QUEUE + " order by r.borrowTime, r.id")
     List<BorrowRecord> lockQueue(@Param("bookId") Long bookId, Pageable page);
 
-    interface ExpiredRef {
-        Long getId();
-        LocalDate getExpiry();
-    }
-
+    // 提交后监听器不能继续使用刚提交的账号事务。仅取主键，每笔由流通服务加锁复核。
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     @Query("""
-            select r.id as id, r.reservationExpiryDate as expiry from BorrowRecord r
-            where r.status = 'awaiting_pickup' and r.reservationExpiryDate < :today
-              and (:after is null or r.reservationExpiryDate > :after
-                   or (r.reservationExpiryDate = :after and r.id > :afterId))
-            order by r.reservationExpiryDate, r.id
+            select r.id from BorrowRecord r where r.id > :afterId
+              and ((:userId is null and r.status = 'awaiting_pickup' and r.reservationExpiryDate < :today)
+                or (r.status in ('reserved', 'awaiting_pickup') and r.user.role = 'DISABLED'
+                    and (:userId is null or r.user.id = :userId)))
+            order by r.id
             """)
-    List<ExpiredRef> expiredPage(@Param("today") LocalDate today, @Param("after") LocalDate after,
-                                 @Param("afterId") Long afterId, Pageable page);
+    List<Long> cleanupPage(@Param("today") LocalDate today, @Param("userId") Long userId,
+                           @Param("afterId") Long afterId, Pageable page);
 }

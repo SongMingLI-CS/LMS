@@ -1,7 +1,11 @@
 package com.npu.lms.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.npu.lms.entity.User;
+import com.npu.lms.service.RecordService;
+import com.npu.lms.service.ReservationCleanupService;
 import com.npu.lms.service.SystemConfigService;
+import com.npu.lms.service.UserService;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -9,6 +13,9 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.net.http.HttpResponse;
@@ -26,10 +33,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CirculationFlowIT extends LocalHttpFixture {
     static final String RECORDS = "/api/records";
     @Autowired SystemConfigService policy;
+    @Autowired RecordService circulation;
+    @Autowired ReservationCleanupService cleanup;
+    @Autowired UserService accounts;
+    @Autowired TransactionTemplate transactions;
     Session staff;
+    Session supervisor;
     @BeforeAll
     void start() throws Exception {
         staff = enroll("ROLE_ADMIN");
+        supervisor = enroll("ROLE_SUPERADMIN");
     }
 
     long book(int stock) {
@@ -49,6 +62,210 @@ class CirculationFlowIT extends LocalHttpFixture {
 
     String state(long record) {
         return jdbc.queryForObject("SELECT status FROM borrow_records WHERE id=?", String.class, record);
+    }
+
+    User reader() {
+        var reader = new User();
+        reader.setUsername("reservation-" + UUID.randomUUID());
+        reader.setPassword("!");
+        reader.setRole("USER");
+        reader.setVerified(true);
+        return users.saveAndFlush(reader);
+    }
+
+    long reserve(User reader, long book) {
+        return circulation.reserveBook(book, reader).getId();
+    }
+
+    long staffLoan(long book) throws Exception {
+        return json(command(staff, "borrow", book), 200).path("id").asLong();
+    }
+
+    void disable(User reader) throws Exception {
+        assertThat(call(supervisor, "DELETE", "/api/users/" + reader.getId(), null).statusCode()).isEqualTo(204);
+    }
+
+    void checkStock(long book, int available) {
+        assertThat(copies(book)).isEqualTo(available);
+        assertThat(jdbc.queryForObject("""
+                SELECT stock - available - (SELECT COUNT(*) FROM borrow_records
+                   WHERE book_id = b.id AND status IN ('borrowed','awaiting_pickup'))
+                FROM books b WHERE b.id = ?
+                """, Integer.class, book)).isZero();
+    }
+
+    @Test
+    void disablingReaderTransfersHoldOnceEndsQueueAndPreservesOutstandingLoan() throws Exception {
+        var reader = reader();
+        var next = reader();
+        long held = book(1);
+        long borrowed = book(1);
+        long waiting = book(0);
+        long loan = staffLoan(held);
+        long hold = reserve(reader, held);
+        long behind = reserve(next, held);
+        long queued = reserve(reader, waiting);
+        long outstanding = circulation.borrowBook(borrowed, reader).getId();
+        assertThat(call(staff, "POST", RECORDS + "/" + loan + "/return", null).statusCode()).isEqualTo(200);
+        assertThat(state(hold)).isEqualTo("awaiting_pickup");
+
+        disable(reader);
+        assertThat(state(hold)).isEqualTo("expired");
+        assertThat(state(queued)).isEqualTo("expired");
+        assertThat(state(behind)).isEqualTo("awaiting_pickup");
+        assertThat(state(outstanding)).isEqualTo("borrowed");
+        disable(reader);
+        cleanup.cleanupExpiredReservations();
+        checkStock(held, 0);
+        checkStock(waiting, 0);
+        checkStock(borrowed, 0);
+        assertThat(call(staff, "POST", RECORDS + "/" + outstanding + "/return", null).statusCode()).isEqualTo(200);
+        checkStock(borrowed, 1);
+    }
+
+    @Test
+    void concurrentDisablesWithoutSuccessorReturnTheHeldCopyOnlyOnce() throws Exception {
+        var reader = reader();
+        long id = book(1);
+        long loan = staffLoan(id);
+        long hold = reserve(reader, id);
+        assertThat(call(staff, "POST", RECORDS + "/" + loan + "/return", null).statusCode()).isEqualTo(200);
+        var replies = race(() -> call(supervisor, "DELETE", "/api/users/" + reader.getId(), null),
+                () -> call(supervisor, "DELETE", "/api/users/" + reader.getId(), null));
+        assertThat(replies.stream().map(HttpResponse::statusCode)).containsExactly(204, 204);
+        assertThat(state(hold)).isEqualTo("expired");
+        checkStock(id, 1);
+        cleanup.cleanupExpiredReservations();
+        checkStock(id, 1);
+    }
+
+    @Test
+    void returnSkipsAlreadyDisabledHeadButTemporaryLoginLockKeepsPriority() throws Exception {
+        var disabled = reader();
+        var locked = reader();
+        long id = book(1);
+        long loan = staffLoan(id);
+        long ahead = reserve(disabled, id);
+        long behind = reserve(locked, id);
+        jdbc.update("UPDATE users SET role='DISABLED', is_verified=0 WHERE id=?", disabled.getId());
+        jdbc.update("UPDATE users SET locked_until=DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE id=?", locked.getId());
+        jdbc.update("UPDATE borrow_records SET borrow_time=NULL WHERE id=?", ahead);
+        assertThat(call(staff, "POST", RECORDS + "/" + loan + "/return", null).statusCode()).isEqualTo(200);
+        assertThat(state(behind)).isEqualTo("awaiting_pickup");
+        cleanup.cleanupExpiredReservations();
+        assertThat(state(ahead)).isEqualTo("expired");
+        assertThat(state(behind)).isEqualTo("awaiting_pickup");
+        checkStock(id, 0);
+    }
+
+    @Test
+    void legacyDisabledQueueCannotBlockDirectLoanOrBeAssignedManually() throws Exception {
+        var reader = reader();
+        long id = book(0);
+        long queued = reserve(reader, id);
+        jdbc.update("UPDATE users SET role='DISABLED', is_verified=0 WHERE id=?", reader.getId());
+        jdbc.update("UPDATE books SET stock=1, available=1 WHERE id=?", id);
+        assertThat(call(staff, "POST", RECORDS + "/process-reservation/" + queued, null).statusCode())
+                .isEqualTo(409);
+        assertThat(command(staff, "borrow", id).statusCode()).isEqualTo(200);
+        checkStock(id, 0);
+    }
+
+    @Test
+    void retrySweepReclaimsLegacyDisabledHoldEvenWithoutDeadline() throws Exception {
+        var reader = reader();
+        long id = book(1);
+        long loan = staffLoan(id);
+        long hold = reserve(reader, id);
+        assertThat(call(staff, "POST", RECORDS + "/" + loan + "/return", null).statusCode()).isEqualTo(200);
+        jdbc.update("UPDATE users SET role='DISABLED', is_verified=0 WHERE id=?", reader.getId());
+        jdbc.update("UPDATE borrow_records SET reservation_expiry_date=NULL WHERE id=?", hold);
+        disable(reader());
+        assertThat(state(hold)).isEqualTo("awaiting_pickup"); // 单个账号事件不清理无关读者
+        cleanup.cleanupExpiredReservations();
+        cleanup.cleanupExpiredReservations();
+        assertThat(state(hold)).isEqualTo("expired");
+        checkStock(id, 1);
+    }
+
+    @Test
+    void failedTransferKeepsTheCopyUntilRetryWithoutBlockingOtherReservations() throws Exception {
+        var reader = reader();
+        long held = book(1);
+        long queued = book(0);
+        long loan = staffLoan(held);
+        long first = reserve(reader, held);
+        long behind = reserve(reader(), held);
+        long other = reserve(reader, queued);
+        assertThat(call(staff, "POST", RECORDS + "/" + loan + "/return", null).statusCode()).isEqualTo(200);
+        jdbc.update("UPDATE borrow_records SET borrow_time=NULL WHERE id=?", behind);
+
+        disable(reader);
+        assertThat(users.findById(reader.getId()).orElseThrow().isDisabled()).isTrue();
+        assertThat(state(first)).isEqualTo("awaiting_pickup");
+        assertThat(state(behind)).isEqualTo("reserved");
+        assertThat(state(other)).isEqualTo("expired");
+        checkStock(held, 0);
+        checkStock(queued, 0);
+
+        jdbc.update("UPDATE borrow_records SET borrow_time=NOW() WHERE id=?", behind);
+        cleanup.cleanupExpiredReservations();
+        assertThat(state(first)).isEqualTo("expired");
+        assertThat(state(behind)).isEqualTo("awaiting_pickup");
+        checkStock(held, 0);
+    }
+
+    @Test
+    void handingOffDoesNotTakeANewAccountLockAfterLockingTheLoan() throws Exception {
+        var waiting = reader();
+        var operator = users.findById(staff.id).orElseThrow();
+        long id = book(1);
+        long loan = staffLoan(id);
+        long behind = reserve(waiting, id);
+        transactions.executeWithoutResult(status -> {
+            // 外层事务持有候补人行锁；归还使用另一连接，联表 FOR UPDATE 在这里会自锁。
+            users.lockAccountById(waiting.getId()).orElseThrow();
+            assertThat(circulation.returnBook(loan, operator).getStatus()).isEqualTo("returned");
+        });
+        assertThat(state(behind)).isEqualTo("awaiting_pickup");
+        checkStock(id, 0);
+    }
+
+    @Test
+    void rolledBackDisableNeverEndsTheReservation() throws Exception {
+        var reader = reader();
+        long id = book(0);
+        long queued = reserve(reader, id);
+        var actor = users.findById(supervisor.id).orElseThrow();
+        try {
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(actor, null, actor.getAuthorities()));
+            transactions.executeWithoutResult(status -> {
+                assertThat(accounts.deleteUser(reader.getId())).isTrue();
+                users.flush();
+                status.setRollbackOnly();
+            });
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        assertThat(users.findById(reader.getId()).orElseThrow().isDisabled()).isFalse();
+        assertThat(state(queued)).isEqualTo("reserved");
+        checkStock(id, 0);
+    }
+
+    @Test
+    void disableRacingWithReturnAlwaysLeavesOneEligibleHold() throws Exception {
+        var reader = reader();
+        long id = book(1);
+        long loan = staffLoan(id);
+        long ahead = reserve(reader, id);
+        long behind = reserve(reader(), id);
+        var replies = race(() -> call(supervisor, "DELETE", "/api/users/" + reader.getId(), null),
+                () -> call(staff, "POST", RECORDS + "/" + loan + "/return", null));
+        assertThat(replies.stream().map(HttpResponse::statusCode)).containsExactly(204, 200);
+        assertThat(state(ahead)).isEqualTo("expired");
+        assertThat(state(behind)).isEqualTo("awaiting_pickup");
+        checkStock(id, 0);
     }
 
     @Test
