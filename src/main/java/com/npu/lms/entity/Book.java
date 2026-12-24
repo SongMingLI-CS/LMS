@@ -12,6 +12,11 @@ public class Book {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Inventory updates must reject stale writers across all application instances.
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(nullable = false)
     private String title;
 

@@ -12,6 +12,11 @@ public class BorrowRecord {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Prevent concurrent return/pickup/expiry from committing the same transition twice.
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(name = "reservation_expiry_date")
     private LocalDate reservationExpiryDate; // 预约到期日
 

@@ -2,7 +2,11 @@ package com.npu.lms.exception;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -49,7 +53,6 @@ public class GlobalExceptionHandler {
     /** 请求体不是合法 JSON / 类型不匹配 */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException ex) {
-        log.warn("请求体解析失败: {}", ex.getMessage());
         return build(HttpStatus.BAD_REQUEST, "请求体格式错误");
     }
 
@@ -64,10 +67,29 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "请求参数不合法" : ex.getMessage());
     }
 
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleWriteConflict(ConcurrencyFailureException ex) {
+        return build(HttpStatus.CONFLICT, "数据已变化或正在处理中，请刷新后重试");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidParameter(MethodArgumentTypeMismatchException ex) {
+        return build(HttpStatus.BAD_REQUEST, "请求参数类型错误");
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNotFound(NoResourceFoundException ex) {
+        return build(HttpStatus.NOT_FOUND, "资源不存在");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleMethod(HttpRequestMethodNotSupportedException ex) {
+        return build(HttpStatus.METHOD_NOT_ALLOWED, "请求方法不支持");
+    }
+
     /** 唯一约束/外键冲突 → 409，避免暴露 SQL 细节 */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrity(DataIntegrityViolationException ex) {
-        log.warn("数据完整性冲突: {}", ex.getMostSpecificCause().getMessage());
         return build(HttpStatus.CONFLICT, "数据冲突：存在重复或关联数据，操作被拒绝");
     }
 
