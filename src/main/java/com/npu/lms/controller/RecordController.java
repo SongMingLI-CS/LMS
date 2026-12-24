@@ -2,127 +2,87 @@ package com.npu.lms.controller;
 
 import com.npu.lms.entity.User;
 import com.npu.lms.service.RecordService;
-// 1. 引入所有必需的 DTO
 import com.npu.lms.dto.RecordDTO;
 import com.npu.lms.dto.PopularBookDTO;
 import com.npu.lms.dto.ActiveUserDTO;
 import com.npu.lms.dto.PeakTimeDTO;
-import com.npu.lms.dto.OverdueUserDTO; // 引入新 DTO
+import com.npu.lms.dto.OverdueUserDTO;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
 import com.npu.lms.service.ExcelExportService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/records")
 public class RecordController {
+    private final RecordService recordService;
+    private final ExcelExportService excelExportService;
 
-    @Autowired
-    private RecordService recordService;
+    public RecordController(RecordService recordService, ExcelExportService excelExportService) {
+        this.recordService = recordService;
+        this.excelExportService = excelExportService;
+    }
 
-    // --- (业务接口) ---
-    @Autowired
-    private ExcelExportService excelExportService;
-    // 明确返回 List<RecordDTO>
     @GetMapping
     public ResponseEntity<List<RecordDTO>> getMyRecords(@AuthenticationPrincipal User user) {
-        try {
-            return ResponseEntity.ok(recordService.getRecordsForUser(user));
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
+        return ResponseEntity.ok(recordService.getRecordsForUser(user));
     }
 
-    // 借书
     @PostMapping("/borrow")
-    public ResponseEntity<?> borrowBook(@RequestBody Map<String, Long> payload, @AuthenticationPrincipal User user) {
-        try {
-            Long bookId = payload.get("bookId");
-            return ResponseEntity.ok(recordService.borrowBook(bookId, user));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<RecordDTO> borrowBook(@RequestBody Map<String, Long> payload, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(recordService.borrowBook(payload.get("bookId"), user));
     }
 
-    // 预约
     @PostMapping("/reserve")
-    public ResponseEntity<?> reserveBook(@RequestBody Map<String, Long> payload, @AuthenticationPrincipal User user) {
-        try {
-            Long bookId = payload.get("bookId");
-            return ResponseEntity.ok(recordService.reserveBook(bookId, user));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<RecordDTO> reserveBook(@RequestBody Map<String, Long> payload, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(recordService.reserveBook(payload.get("bookId"), user));
     }
 
-    // 续借
+    @PostMapping("/{recordId}/pickup")
+    public ResponseEntity<RecordDTO> pickupBook(@PathVariable Long recordId, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(recordService.pickupBook(recordId, user));
+    }
+
     @PutMapping("/renew/{recordId}")
-    public ResponseEntity<?> renewBook(@PathVariable Long recordId, @AuthenticationPrincipal User user) {
-        try {
-            return ResponseEntity.ok(recordService.renewBook(recordId, user));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<RecordDTO> renewBook(@PathVariable Long recordId, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(recordService.renewBook(recordId, user));
     }
 
-    // 还书 (Admin)
+    @PostMapping("/{recordId}/return")
+    public ResponseEntity<RecordDTO> returnBook(@PathVariable Long recordId, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(recordService.returnBook(recordId, user));
+    }
+
     @PostMapping("/return")
-    public ResponseEntity<?> returnBook(@RequestBody Map<String, String> payload) {
-        try {
-            String bookIdentifier = payload.get("bookIdentifier");
-            String userId = payload.get("userId"); // 可选
-            return ResponseEntity.ok(recordService.returnBook(bookIdentifier, userId));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<RecordDTO> returnBook(@RequestBody Map<String, String> payload, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(recordService.returnBook(payload.get("bookIdentifier"), payload.get("userId"), user));
     }
 
-    // 处理预约 (Admin)
     @PostMapping("/process-reservation/{reservationId}")
-    public ResponseEntity<?> processReservation(@PathVariable Long reservationId) {
-        try {
-            return ResponseEntity.ok(recordService.processReservation(reservationId));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<RecordDTO> processReservation(@PathVariable Long reservationId, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(recordService.processReservation(reservationId, user));
     }
-    // 导出Excel文件接口
+
     @GetMapping("/export/excel")
-    public ResponseEntity<InputStreamResource> exportRecordsExcel(@AuthenticationPrincipal User user, HttpServletResponse response) {
-
-        // 1. 获取所有 DTO 数据 (调用我们已有的方法)
+    public ResponseEntity<InputStreamResource> exportRecordsExcel(@AuthenticationPrincipal User user,
+                                                                  HttpServletResponse response) throws IOException {
         List<RecordDTO> records = recordService.getRecordsForUser(user);
-
-        try {
-            // 2. 调用 Excel 服务生成文件流
-            ByteArrayInputStream in = excelExportService.exportRecordsToExcel(records);
-
-            // 3. 设置 HTTP 响应头，告诉浏览器这是一个要下载的文件
-            HttpHeaders headers = new HttpHeaders();
-            String filename = "borrow_records_" + java.time.LocalDate.now() + ".xlsx";
-            headers.add("Content-Disposition", "attachment; filename=" + filename);
-
-            return ResponseEntity
-                    .ok()
-                    .headers(headers)
-                    .body(new InputStreamResource(in));
-
-        } catch (IOException e) {
-            // 如果生成失败
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+        String filename = "borrow_records_" + LocalDate.now() + ".xlsx";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString())
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(new InputStreamResource(excelExportService.exportRecordsToExcel(records)));
     }
 
     // --- 【数据分析接口 (4 个)】 ---

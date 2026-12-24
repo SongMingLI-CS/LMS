@@ -1,6 +1,7 @@
 package com.npu.lms.dto;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 借阅记录数据传输对象 (用于前端显示)
@@ -17,9 +18,20 @@ public class RecordDTO {
 
     private LocalDate borrowDate;
     private LocalDate dueDate;
+    private LocalDateTime borrowTime;
+    private LocalDate reservationExpiryDate;
+    private int renewalCount;
+    private LocalDate returnDate;
     private String status;
 
-    // --- Getters and Setters (请确保完整复制) ---
+    public LocalDateTime getBorrowTime() { return borrowTime; }
+    public void setBorrowTime(LocalDateTime borrowTime) { this.borrowTime = borrowTime; }
+    public LocalDate getReservationExpiryDate() { return reservationExpiryDate; }
+    public void setReservationExpiryDate(LocalDate reservationExpiryDate) { this.reservationExpiryDate = reservationExpiryDate; }
+    public int getRenewalCount() { return renewalCount; }
+    public void setRenewalCount(int renewalCount) { this.renewalCount = renewalCount; }
+    public LocalDate getReturnDate() { return returnDate; }
+    public void setReturnDate(LocalDate returnDate) { this.returnDate = returnDate; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

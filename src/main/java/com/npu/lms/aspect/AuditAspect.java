@@ -1,6 +1,7 @@
 package com.npu.lms.aspect;
 
 import com.npu.lms.entity.Book;
+import com.npu.lms.dto.RecordDTO;
 import com.npu.lms.entity.User;
 import com.npu.lms.service.AuditLogService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,14 +27,6 @@ public class AuditAspect {
     private AuditLogService auditLogService;
 
     // --- 1. 定义切点 (Pointcuts) ---
-
-    // 拦截所有借书操作
-    @Pointcut("execution(* com.npu.lms.service.RecordService.borrowBook(..))")
-    public void borrowBookPointcut() {}
-
-    // 拦截所有还书操作
-    @Pointcut("execution(* com.npu.lms.service.RecordService.returnBook(..))")
-    public void returnBookPointcut() {}
 
     // 拦截所有图书创建
     @Pointcut("execution(* com.npu.lms.service.BookService.saveBook(..))")
@@ -61,18 +54,22 @@ public class AuditAspect {
 
     // --- 2. 定义通知 (Advices) ---
 
-    // 在借书成功后记录
-    @AfterReturning(pointcut = "borrowBookPointcut()", returning = "result")
-    public void logBorrow(JoinPoint joinPoint, Object result) {
-        String details = "借阅成功";
-        // (可以从 result 或 joinPoint.getArgs() 中获取更详细信息)
-        log(joinPoint, "BORROW_BOOK", details);
-    }
-
-    // 在还书成功后记录
-    @AfterReturning(pointcut = "returnBookPointcut()", returning = "result")
-    public void logReturn(JoinPoint joinPoint, Object result) {
-        log(joinPoint, "RETURN_BOOK", "还书成功");
+    @AfterReturning(pointcut = "execution(com.npu.lms.dto.RecordDTO com.npu.lms.service.RecordService.*(..))",
+            returning = "row")
+    public void logCirculation(JoinPoint point, RecordDTO row) {
+        String action = switch (point.getSignature().getName()) {
+            case "borrowBook" -> "BORROW_BOOK";
+            case "returnBook" -> "RETURN_BOOK";
+            case "reserveBook" -> "RESERVE_BOOK";
+            case "processReservation" -> "ALLOCATE_RESERVATION";
+            case "renewBook" -> "RENEW_BOOK";
+            case "pickupBook" -> "PICKUP_BOOK";
+            default -> null;
+        };
+        if (action != null && row != null) {
+            log(point, action, "记录 #" + row.getId() + " · 图书 #" + row.getBookId()
+                    + " · 读者 #" + row.getUserId() + " · " + row.getStatus());
+        }
     }
 
     // 在创建图书成功后记录

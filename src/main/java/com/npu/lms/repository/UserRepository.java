@@ -17,6 +17,10 @@ import java.util.List;       // 【新增】
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id or u.username = :name order by u.id")
+    List<User> lockReturnCandidates(@Param("id") Long id, @Param("name") String name);
+
     // 【修复】添加 V2 注册所需的 findByEmail
     Optional<User> findByEmail(String email);
 

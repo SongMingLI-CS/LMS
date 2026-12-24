@@ -67,6 +67,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "请求参数不合法" : ex.getMessage());
     }
 
+    @ExceptionHandler(CirculationConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleCirculation(CirculationConflictException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(ConcurrencyFailureException.class)
     public ResponseEntity<Map<String, Object>> handleWriteConflict(ConcurrencyFailureException ex) {
         return build(HttpStatus.CONFLICT, "数据已变化或正在处理中，请刷新后重试");

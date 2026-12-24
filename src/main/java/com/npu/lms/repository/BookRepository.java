@@ -3,6 +3,8 @@ package com.npu.lms.repository;
 import com.npu.lms.dto.CategoryStatsDTO;
 import com.npu.lms.dto.StagnantBookDTO; // 1. 引入新 DTO
 import com.npu.lms.entity.Book;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable; // 引入 Pageable
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +17,16 @@ import java.util.Optional; // 【新增】确保导入 Optional
 
 @Repository
 public interface BookRepository extends JpaRepository<Book, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Book b where b.id = :id")
+    Optional<Book> lockById(@Param("id") Long id);
+
+    // 旧归还入口没有标识类型。同一个数字命中不同 ISBN 和主键时，不能擅自选择。
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Book b where b.id = :id or b.isbn = :isbn or b.isbn = :compact order by b.id")
+    List<Book> lockReturnCandidates(@Param("id") Long id, @Param("isbn") String isbn,
+                                    @Param("compact") String compact);
+
     // 【新增】根据 ISBN 查找图书的方法
     Optional<Book> findByIsbn(String isbn);
     // 【新增】查找库存低于阈值的图书
