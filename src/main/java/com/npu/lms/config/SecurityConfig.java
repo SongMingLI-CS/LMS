@@ -1,6 +1,8 @@
 package com.npu.lms.config;
 
 import com.npu.lms.security.JwtAuthenticationFilter;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.npu.lms.security.UserDetailsServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,7 +28,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 
 @Configuration
 @EnableWebSecurity
-@EnableMethodSecurity // 2. 【新增】启用方法级安全注解
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Autowired
@@ -99,52 +101,36 @@ public class SecurityConfig {
                         .permissionsPolicy(pp -> pp.policy("camera=(), microphone=(), geolocation=()"))
                 )
 
+                // 客户端仅对 401 尝试刷新。权限不足时不得循环刷新或注销有效账号。
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((req, res, ex) -> securityError(res, 401, "请重新登录"))
+                        .accessDeniedHandler((req, res, ex) -> securityError(res, 403, "权限不足")))
                 .authorizeHttpRequests(authz -> authz
-
-
-                        // --- 公开路径 (不变) ---
-                        .requestMatchers("/", "/index.html", "/favicon.ico", "/assets/**", "/analysis", "/books", "/records", "/audit", "/borrow", "/profile", "/users", "/login", "/register").permitAll()
-                        .requestMatchers("/register/verify", "/forgot-password", "/reset-password").permitAll()
-                        .requestMatchers("/api/auth/refresh", "/api/auth/logout").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/books").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/books/search").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-
-                        // --- (***关键修改***) ---
-
-                        // --- 管理员权限 (ADMIN / SUPERADMIN) ---
-                        // --- (新增!) 分析导出 (仅限管理员) ---
-                        .requestMatchers("/api/analysis/export/**").hasAnyRole("ADMIN", "SUPERADMIN")
-                        // --- P1: 运营分析读接口同样仅限管理员（原先仅要求登录，普通读者可读全馆运营数据） ---
-                        .requestMatchers(HttpMethod.GET, "/api/books/analysis/**", "/api/records/analysis/**").hasAnyRole("ADMIN", "SUPERADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/books").hasAnyRole("ADMIN", "SUPERADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/books/**").hasAnyRole("ADMIN", "SUPERADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/books/**").hasAnyRole("ADMIN", "SUPERADMIN")
-                        .requestMatchers("/api/records/return").hasAnyRole("ADMIN", "SUPERADMIN")
-                        .requestMatchers("/api/records/process-reservation/**").hasAnyRole("ADMIN", "SUPERADMIN")
-
-                        // (已存在的) 允许 ADMIN 读取用户列表 (GET /api/users)
-                        .requestMatchers(HttpMethod.GET, "/api/users").hasAnyRole("ADMIN", "SUPERADMIN")
-
-                        // (新增!) 允许 ADMIN 读取单个用户 (GET /api/users/{id})
-                        .requestMatchers(HttpMethod.GET, "/api/users/**").hasAnyRole("ADMIN", "SUPERADMIN")
-
-                        // --- 超级管理员权限 (SUPERADMIN only) ---
-                        // ... (后续配置不变)
-                        .requestMatchers(HttpMethod.POST, "/api/users").hasAnyRole("SUPERADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/users/**").hasAnyRole("SUPERADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/users/**").hasAnyRole("SUPERADMIN")
-                        // --- (新增!) 审计日志 (仅限超管) ---
-                        .requestMatchers("/api/audit-logs/**").hasRole("SUPERADMIN")
-
-                        // --- (新增!) 个人资料路径 (所有登录用户) ---
-                        .requestMatchers("/api/profile/**").authenticated() // 确保所有登录用户都能访问自己的资料
-
-                        // --- 其他 (不变) ---
-                        .anyRequest().authenticated()
-                )
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico", "/assets/**",
+                                "/pwa/**", "/ionicons/**", "/manifest.webmanifest", "/registerSW.js",
+                                "/sw.js", "/workbox-*.js", "/analysis", "/books", "/records",
+                                "/audit", "/borrow", "/profile", "/users").permitAll()
+                        .requestMatchers("/login", "/register", "/register/verify", "/forgot-password",
+                                "/reset-password", "/api/auth/refresh", "/api/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/books", "/api/books/search").permitAll()
+                        .requestMatchers("/api/users", "/api/users/**", "/api/config/**", "/api/audit-logs/**")
+                                .hasRole("SUPERADMIN")
+                        .requestMatchers("/api/analysis/**", "/api/items/**", "/api/orders/**", "/api/suppliers/**",
+                                "/api/books", "/api/books/**", "/api/records/analysis/**", "/api/records/return",
+                                "/api/records/*/return", "/api/records/process-reservation/**")
+                                .hasAnyRole("ADMIN", "SUPERADMIN")
+                        .requestMatchers("/api/profile/**", "/api/records", "/api/records/**").authenticated()
+                        .anyRequest().denyAll())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private static void securityError(HttpServletResponse response, int status, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        // 固定文案，不拼入任何请求字段。
+        response.getWriter().write("{\"status\":" + status + ",\"message\":\"" + message + "\"}");
     }
 }

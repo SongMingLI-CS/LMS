@@ -13,15 +13,19 @@ public class UserUpsertRequest {
     private String name;
     private String email;
     private String role;
+    private boolean nameProvided;
+    private boolean emailProvided;
     /** 新增时必填；更新时留空表示不修改密码。 */
     private String password;
 
     public String getUsername() { return username; }
     public void setUsername(String username) { this.username = username; }
     public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
+    public void setName(String name) { this.name = name; this.nameProvided = true; }
+    public boolean hasName() { return nameProvided; }
     public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
+    public void setEmail(String email) { this.email = email; this.emailProvided = true; }
+    public boolean hasEmail() { return emailProvided; }
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
     public String getPassword() { return password; }

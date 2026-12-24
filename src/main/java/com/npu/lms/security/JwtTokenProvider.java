@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import jakarta.annotation.PostConstruct; // 导入 PostConstruct
 import java.security.Key;
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
@@ -37,15 +38,18 @@ public class JwtTokenProvider {
     /**
      * 生成短期访问令牌（含 jti 与 tokenVersion，用于撤销与改密失效）
      */
-    public String generateAccessToken(User user) {
+    public String generateAccessToken(User user, Long sessionId) {
+        if (user.getId() == null || sessionId == null || !AccountAccess.available(user)) {
+            throw new IllegalArgumentException("账号或会话无效");
+        }
         Date now = new Date();
         Date validity = new Date(now.getTime() + accessTtlMinutes * 60_000L);
 
         return Jwts.builder()
                 .setSubject(user.getUsername()) // 用户名 (学号)
                 .setId(UUID.randomUUID().toString()) // jti，用于登出撤销
-                .claim("role", user.getRole()) // 用户的角色
-                .claim("name", user.getName()) // 用户姓名
+                .claim("uid", user.getId())
+                .claim("sid", sessionId)
                 .claim("tv", user.getTokenVersion()) // 令牌版本，改密后失效
                 .setIssuedAt(now)
                 .setExpiration(validity)
@@ -53,14 +57,29 @@ public class JwtTokenProvider {
                 .compact();
     }
 
-    public boolean validateToken(String token) {
+    public record Identity(long userId, long sessionId, long version, String username, String jti, Date expiry) {}
+
+    /** 旧格式仅有可回收的用户名，不能用当前同名用户推断原身份。 */
+    public Optional<Identity> readIdentity(String token) {
         try {
-            Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token);
-            return true;
+            Claims claims = parseClaims(token);
+            if (!(claims.get("uid") instanceof Number uid) || uid.longValue() <= 0
+                    || !(claims.get("sid") instanceof Number sid) || sid.longValue() <= 0
+                    || !(claims.get("tv") instanceof Number version) || version.longValue() < 0
+                    || claims.getId() == null || claims.getId().isBlank()
+                    || claims.getSubject() == null || claims.getSubject().isBlank()
+                    || claims.getExpiration() == null || !claims.getExpiration().after(new Date())) {
+                return Optional.empty();
+            }
+            return Optional.of(new Identity(uid.longValue(), sid.longValue(), version.longValue(),
+                    claims.getSubject(), claims.getId(), claims.getExpiration()));
         } catch (JwtException | IllegalArgumentException e) {
-            // Token 无效
-            return false;
+            return Optional.empty();
         }
+    }
+
+    public boolean validateToken(String token) {
+        return readIdentity(token).isPresent();
     }
 
     public String getUsernameFromToken(String token) {

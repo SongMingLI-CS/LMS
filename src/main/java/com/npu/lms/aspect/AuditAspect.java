@@ -14,9 +14,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import java.util.Map;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.ResponseEntity;
 
 @Aspect
+@Order(10) // 事务提交完成后才记录成功。事务拦截器采用 Spring 默认的最低优先级。
 @Component
 public class AuditAspect {
 
@@ -48,7 +50,7 @@ public class AuditAspect {
     @Pointcut("execution(* com.npu.lms.service.UserService.updateUser(..))")
     public void saveUserPointcut() {}
 
-    // 拦截所有用户删除
+    // 拦截账号停用
     @Pointcut("execution(* com.npu.lms.service.UserService.deleteUser(..))")
     public void deleteUserPointcut() {}
 
@@ -96,7 +98,7 @@ public class AuditAspect {
     @AfterReturning(pointcut = "createUserPointcut()", returning = "result")
     public void logCreateUser(JoinPoint joinPoint, Object result) {
         if (result instanceof User user) {
-            log(joinPoint, "CREATE_USER", "新增用户: " + user.getUsername() + " (ID: " + user.getId() + ")");
+            log(joinPoint, "CREATE_USER", "新增用户 ID: " + user.getId());
         }
     }
 
@@ -104,24 +106,24 @@ public class AuditAspect {
     @AfterReturning(pointcut = "saveUserPointcut()", returning = "result")
     public void logSaveUser(JoinPoint joinPoint, Object result) {
         if (result instanceof User user) {
-            log(joinPoint, "SAVE_USER", "保存用户: " + user.getUsername() + " (ID: " + user.getId() + ")");
+            log(joinPoint, "SAVE_USER", "更新用户 ID: " + user.getId());
         }
     }
 
-    // 在删除用户成功后记录
-    @AfterReturning(pointcut = "deleteUserPointcut()")
-    public void logDeleteUser(JoinPoint joinPoint) {
-        // 从参数中获取 ID
-        Long userId = (Long) joinPoint.getArgs()[0];
-        log(joinPoint, "DELETE_USER", "删除用户 ID: " + userId);
+    @AfterReturning(pointcut = "deleteUserPointcut()", returning = "result")
+    public void logDeleteUser(JoinPoint joinPoint, Object result) {
+        if (Boolean.TRUE.equals(result)) {
+            log(joinPoint, "DISABLE_USER", "停用用户 ID: " + joinPoint.getArgs()[0]);
+        }
     }
 
-    // 在数据导出成功后记录
-    @AfterReturning(pointcut = "exportPointcut()")
-    public void logExport(JoinPoint joinPoint) {
-        log(joinPoint, "EXPORT_DATA", "数据导出: " + joinPoint.getSignature().getName());
+    @AfterReturning(pointcut = "exportPointcut()", returning = "result")
+    public void logExport(JoinPoint joinPoint, Object result) {
+        if (result instanceof ResponseEntity<?> response && response.getStatusCode().is2xxSuccessful()
+                && response.hasBody()) {
+            log(joinPoint, "EXPORT_DATA", "生成导出文件: " + joinPoint.getSignature().getName());
+        }
     }
-
 
     // --- 3. 通用日志记录方法 ---
     private void log(JoinPoint joinPoint, String action, String details) {
@@ -150,7 +152,7 @@ public class AuditAspect {
         } catch (Exception e) {
             // 审计失败绝不允许影响主业务流程（@AfterReturning 抛出的异常会传播给调用方）
             org.slf4j.LoggerFactory.getLogger(AuditAspect.class)
-                    .warn("写入审计日志失败: action={}, error={}", action, e.getMessage());
+                    .warn("写入审计日志失败: action={}, error={}", action, e.getClass().getSimpleName());
         }
     }
 }

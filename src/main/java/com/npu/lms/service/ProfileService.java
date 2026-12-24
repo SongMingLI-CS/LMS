@@ -5,10 +5,10 @@ import com.npu.lms.dto.ProfileUpdateRequest;
 import com.npu.lms.dto.UserDTO;
 import com.npu.lms.entity.User;
 import com.npu.lms.repository.UserRepository;
+import com.npu.lms.security.AccountAccess;
 import com.npu.lms.security.TokenService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ProfileService {
-
     @Autowired
     private UserRepository userRepository;
 
@@ -26,66 +25,40 @@ public class ProfileService {
     @Autowired
     private TokenService tokenService;
 
-    /**
-     * 辅助方法：从安全上下文中获取当前登录的用户实体
-     */
-    private User getCurrentUser() {
-        String username = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepository.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException("当前登录用户未找到: " + username));
+    private User currentUser(boolean forUpdate) {
+        User principal = AccountAccess.principal();
+        var current = forUpdate ? userRepository.lockAccountById(principal.getId())
+                : userRepository.findById(principal.getId());
+        return AccountAccess.checkCurrent(principal,
+                current.orElseThrow(() -> new UsernameNotFoundException("账号已失效")));
     }
 
-    /**
-     * 获取当前用户的个人资料
-     */
+    private static UserDTO profile(User user) {
+        return new UserDTO(user.getId(), user.getUsername(), user.getName(), user.getRole());
+    }
+
     public UserDTO getUserProfile() {
-        User user = getCurrentUser();
-        // 重用你现有的 UserDTO
-        UserDTO userDto = new UserDTO();
-        userDto.setId(user.getId());
-        userDto.setUsername(user.getUsername());
-        userDto.setName(user.getName());
-        userDto.setRole(user.getRole());
-        return userDto;
+        return profile(currentUser(false));
     }
 
-    /**
-     * 更新当前用户的个人资料 (例如：姓名)
-     */
     @Transactional
     public UserDTO updateUserProfile(ProfileUpdateRequest request) {
-        User user = getCurrentUser();
+        User user = currentUser(true);
         user.setName(request.getName());
-        User updatedUser = userRepository.save(user);
-
-        // 返回更新后的 DTO
-        UserDTO userDto = new UserDTO();
-        userDto.setId(updatedUser.getId());
-        userDto.setUsername(updatedUser.getUsername());
-        userDto.setName(updatedUser.getName());
-        userDto.setRole(updatedUser.getRole());
-        return userDto;
+        return profile(userRepository.save(user));
     }
 
-    /**
-     * 更改当前用户的密码
-     */
     @Transactional
     public void changePassword(ChangePasswordRequest request) {
-        User user = getCurrentUser();
-
-        // 1. 验证旧密码是否正确
-        if (!passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
+        User user = currentUser(true);
+        if (request.getOldPassword() == null || !passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
             throw new BadCredentialsException("旧密码不正确");
         }
-
-        // 2. 验证新密码是否为空
-        if (request.getNewPassword() == null || request.getNewPassword().isEmpty()) {
+        if (request.getNewPassword() == null || request.getNewPassword().isBlank()) {
             throw new BadCredentialsException("新密码不能为空");
         }
-
-        // 3. 更新密码，并使旧会话失效（P0：改密后旧令牌失效）
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.clearVerificationCode();
         user.setTokenVersion(user.getTokenVersion() + 1);
         userRepository.save(user);
         tokenService.revokeAllRefreshTokensForUser(user.getUsername());

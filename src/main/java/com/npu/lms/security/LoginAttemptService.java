@@ -28,7 +28,7 @@ public class LoginAttemptService {
 
     @Transactional
     public void onLoginFailed(String username) {
-        userRepository.findByUsername(username).ifPresent(user -> {
+        userRepository.lockAccountByUsername(username).filter(User::isAccountNonLocked).ifPresent(user -> {
             int attempts = user.getFailedAttempts() + 1;
             if (attempts >= maxFailedAttempts) {
                 user.setLockedUntil(LocalDateTime.now().plusMinutes(lockDurationMinutes));
@@ -42,7 +42,7 @@ public class LoginAttemptService {
 
     @Transactional
     public void onLoginSuccess(String username) {
-        userRepository.findByUsername(username).ifPresent(user -> {
+        userRepository.lockAccountByUsername(username).filter(User::isAccountNonLocked).ifPresent(user -> {
             user.setFailedAttempts(0);
             user.setLockedUntil(null);
             userRepository.save(user);

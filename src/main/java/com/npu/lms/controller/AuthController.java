@@ -1,11 +1,9 @@
 package com.npu.lms.controller;
 
 import com.npu.lms.dto.PasswordResetRequest;
-import com.npu.lms.dto.UserDTO;
 import com.npu.lms.dto.VerificationRequest;
 import com.npu.lms.entity.User;
 import com.npu.lms.security.JwtResponse;
-import com.npu.lms.security.JwtTokenProvider;
 import com.npu.lms.security.LoginAttemptService;
 import com.npu.lms.security.LoginRequest;
 import com.npu.lms.security.RateLimiter;
@@ -23,7 +21,6 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -36,9 +33,6 @@ public class AuthController {
 
     @Autowired
     private AuthenticationManager authenticationManager;
-
-    @Autowired
-    private JwtTokenProvider tokenProvider;
 
     @Autowired
     private UserService userService;
@@ -85,26 +79,13 @@ public class AuthController {
                             loginRequest.getPassword()
                     )
             );
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-
             User user = (User) authentication.getPrincipal();
-
-            // 检查账户是否已验证
-            if (!user.isVerified()) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("message", "登录失败：账户尚未激活，请检查您的邮箱验证码"));
+            if (!user.isEnabled()) {
+                throw new DisabledException("账号不可用");
             }
-
-            loginAttemptService.onLoginSuccess(username);
-
-            // P1: 审计登录成功
-            auditLogService.logAction(username, "LOGIN_SUCCESS", "登录成功", ip);
-
-            // P0: 签发短期访问令牌 + 刷新令牌
-            String accessToken = tokenProvider.generateAccessToken(user);
-            String refreshToken = tokenService.issueRefreshToken(user);
-
-            return ResponseEntity.ok(new JwtResponse(accessToken, refreshToken, toDto(user)));
+            JwtResponse session = tokenService.startSession(user);
+            auditLogService.logAction(user.getUsername(), "LOGIN_SUCCESS", "登录成功", ip);
+            return ResponseEntity.ok(session);
 
         } catch (BadCredentialsException e) {
             loginAttemptService.onLoginFailed(username);
@@ -117,7 +98,7 @@ public class AuthController {
                     .body(Map.of("message", "账户已锁定，请稍后再试"));
         } catch (DisabledException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", "账户已禁用"));
+                    .body(Map.of("message", "账户尚未激活或已停用"));
         }
     }
 
@@ -138,8 +119,8 @@ public class AuthController {
         try {
             userService.registerUser(registerRequest);
             // 注册请求现在只负责发送邮件，不直接创建可用账户
-            return ResponseEntity.ok(Map.of("message", "注册请求成功，验证码已发送至您的邮箱，请在15分钟内验证。"));
-        } catch (RuntimeException e) {
+            return ResponseEntity.ok(Map.of("message", "注册请求已受理，收到验证码后请在 15 分钟内完成验证。"));
+        } catch (IllegalArgumentException e) {
             // 捕获学号/邮箱重复的异常
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", e.getMessage()));
         }
@@ -161,7 +142,7 @@ public class AuthController {
         try {
             userService.verifyUser(verificationRequest.getUsername(), verificationRequest.getCode());
             return ResponseEntity.ok(Map.of("message", "账户激活成功！您现在可以登录了。"));
-        } catch (RuntimeException e) {
+        } catch (IllegalArgumentException e) {
             // 捕获验证码错误、过期或用户不存在的异常
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", e.getMessage()));
         }
@@ -180,12 +161,8 @@ public class AuthController {
             return tooMany("该邮箱重置请求过于频繁，请稍后再试");
         }
 
-        try {
-            userService.requestPasswordReset(email);
-            return ResponseEntity.ok(Map.of("message", "重置码已发送至您的邮箱，请在15分钟内验证。"));
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
-        }
+        userService.requestPasswordReset(email);
+        return ResponseEntity.ok(Map.of("message", "如邮箱对应可用账号，收到重置码后请在 15 分钟内完成验证。"));
     }
 
     // --- 【新增 V2：密码找回 (步骤 2: 验证并重置)】 ---
@@ -205,7 +182,7 @@ public class AuthController {
             userService.performPasswordReset(resetRequest.getEmail(), resetRequest.getCode(), resetRequest.getNewPassword());
             auditLogService.logAction(email, "PASSWORD_RESET", "密码重置成功", ip);
             return ResponseEntity.ok(Map.of("message", "密码重置成功！您现在可以使用新密码登录了。"));
-        } catch (RuntimeException e) {
+        } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", e.getMessage()));
         }
     }
@@ -218,15 +195,8 @@ public class AuthController {
             return ResponseEntity.badRequest().body(Map.of("message", "缺少刷新令牌"));
         }
         try {
-            String username = tokenService.rotateRefreshToken(rawToken);
-            User user = userService.findByUsername(username);
-            if (user == null) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "用户不存在"));
-            }
-            String accessToken = tokenProvider.generateAccessToken(user);
-            String newRefreshToken = tokenService.issueRefreshToken(user);
-            return ResponseEntity.ok(new JwtResponse(accessToken, newRefreshToken, toDto(user)));
-        } catch (RuntimeException e) {
+            return ResponseEntity.ok(tokenService.rotateRefreshToken(rawToken));
+        } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "刷新令牌无效或已过期"));
         }
     }
@@ -235,15 +205,8 @@ public class AuthController {
     @PostMapping("/api/auth/logout")
     public ResponseEntity<?> logout(@RequestBody(required = false) Map<String, String> payload,
                                     @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        if (payload != null && payload.get("refreshToken") != null) {
-            tokenService.revokeRefreshToken(payload.get("refreshToken"));
-        }
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            String jwt = authHeader.substring(7);
-            if (tokenProvider.validateToken(jwt)) {
-                tokenService.revokeAccessToken(tokenProvider.getJtiFromToken(jwt), tokenProvider.getExpirationFromToken(jwt));
-            }
-        }
+        String jwt = authHeader != null && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : null;
+        tokenService.logout(jwt, payload == null ? null : payload.get("refreshToken"));
         return ResponseEntity.ok(Map.of("message", "已退出登录"));
     }
 
@@ -251,20 +214,8 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("message", message));
     }
 
-    private UserDTO toDto(User user) {
-        UserDTO dto = new UserDTO();
-        dto.setId(user.getId());
-        dto.setUsername(user.getUsername());
-        dto.setName(user.getName());
-        dto.setRole(user.getRole());
-        return dto;
-    }
-
     private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
+        // 仅使用连接地址。反向代理须在受信任的容器层配置转发头处理。
         return request.getRemoteAddr();
     }
 }

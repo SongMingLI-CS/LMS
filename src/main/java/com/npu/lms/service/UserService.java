@@ -3,25 +3,32 @@ package com.npu.lms.service;
 import com.npu.lms.dto.UserUpsertRequest;
 import com.npu.lms.entity.User;
 import com.npu.lms.repository.UserRepository;
+import com.npu.lms.security.AccountAccess;
+import com.npu.lms.security.AccountRole;
 import com.npu.lms.security.RegisterRequest;
 import com.npu.lms.security.TokenService;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
-import java.util.List; // 引入 List
-import java.util.Optional; // 引入 Optional
-import java.util.Random;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
 public class UserService {
+    public static final int MAX_PAGE_SIZE = 100;
+    private static final Set<String> SORTABLE_FIELDS = Set.of("id", "username", "name", "role", "email");
+    private final SecureRandom random = new SecureRandom();
 
     @Autowired
     private UserRepository userRepository;
@@ -35,267 +42,261 @@ public class UserService {
     @Autowired
     private TokenService tokenService;
 
-    /**
-     * 【V2 注册】创建未验证的用户并发送验证码
-     */
     @Transactional
-    public User registerUser(RegisterRequest registerRequest) {
-
-        if (userRepository.findByUsername(registerRequest.getUsername()).isPresent()) {
-            throw new RuntimeException("注册失败：该学号/用户名已被注册！");
+    public User registerUser(RegisterRequest request) {
+        String username = requireUsername(request.getUsername());
+        String email = normalizeEmail(request.getEmail());
+        if (email == null) {
+            throw new IllegalArgumentException("请输入邮箱");
         }
-        if (userRepository.findByEmail(registerRequest.getEmail()).isPresent()) {
-            throw new RuntimeException("注册失败：该邮箱已被使用！");
-        }
-
+        rejectDuplicates(username, email);
         User user = new User();
-        user.setUsername(registerRequest.getUsername());
-        user.setName(registerRequest.getName());
-        user.setEmail(registerRequest.getEmail());
-        user.setPassword(passwordEncoder.encode(registerRequest.getPassword()));
-        user.setRole("USER"); // 默认角色
+        user.setUsername(username);
+        user.setName(request.getName());
+        user.setEmail(email);
+        user.setPassword(encodePassword(request.getPassword()));
+        user.setRole(AccountRole.USER.authority());
         user.setVerified(false);
-
-        String verificationCode = String.format("%06d", new Random().nextInt(999999));
-        user.setVerificationCode(verificationCode);
-        user.setVerificationCodeExpiry(LocalDateTime.now().plusMinutes(15));
-
-        User savedUser = userRepository.save(user);
-
-        String subject = "LMS 系统 - 欢迎注册";
-        String body = "感谢您注册LMS系统！\n\n您的 6 位验证码是: " + verificationCode + "\n\n该验证码将在15分钟后失效。";
-        emailService.sendSimpleEmail(user.getEmail(), subject, body);
-
-        return savedUser;
+        String code = prepareCode(user);
+        User saved = userRepository.save(user);
+        emailService.sendSimpleEmail(email, "LMS 系统 - 欢迎注册",
+                "感谢您注册 LMS 系统！\n\n您的 6 位验证码是 " + code + "，有效期 15 分钟。");
+        return saved;
     }
 
-    /**
-     * 【V2 验证】验证用户
-     */
     @Transactional
     public User verifyUser(String username, String code) {
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new RuntimeException("验证失败：未找到用户"));
-        if (user.isVerified()) {
-            throw new RuntimeException("验证失败：该账户已经激活");
+        User user = userRepository.lockAccountByUsername(requireUsername(username))
+                .orElseThrow(() -> new IllegalArgumentException("账户无法激活，请核对注册信息"));
+        // 只有自助注册的待激活读者能消费注册验证码。停用、已验证及异常角色均拒绝。
+        if (user.isVerified() || AccountRole.parse(user.getRole()).orElse(null) != AccountRole.USER) {
+            throw new IllegalArgumentException("账户无法激活，请核对注册信息");
         }
-        if (user.getVerificationCodeExpiry() == null || user.getVerificationCodeExpiry().isBefore(LocalDateTime.now())) {
-            throw new RuntimeException("验证失败：验证码已过期，请重新注册");
-        }
-        if (!user.getVerificationCode().equals(code)) {
-            throw new RuntimeException("验证失败：验证码错误");
-        }
+        requireValidCode(user, code);
         user.setVerified(true);
-        user.setVerificationCode(null);
-        user.setVerificationCodeExpiry(null);
+        user.clearVerificationCode();
         return userRepository.save(user);
     }
 
-    // --- 【新增：UserController 所需的方法】 ---
-
-    /**
-     * 获取所有用户
-     */
     public List<User> findAllUsers() {
+        AccountAccess.supervisor();
         return userRepository.findAll();
     }
 
-    /** 分页大小上限，防止大响应拖垮接口 */
-    public static final int MAX_PAGE_SIZE = 100;
-
-    /** 允许排序的字段白名单，防止任意属性排序注入 */
-    private static final Set<String> SORTABLE_FIELDS = Set.of("id", "username", "name", "role", "email");
-
-    /**
-     * 用户管理页服务端检索 + 分页（替代“下载全表再由前端过滤”）。
-     */
     public Page<User> searchUsers(String q, int page, int size, String sort) {
+        AccountAccess.supervisor();
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
-        Sort order;
-        if (sort == null || sort.isBlank()) {
-            order = Sort.by(Sort.Direction.ASC, "id");
-        } else {
-            String[] parts = sort.split(",");
-            String field = parts[0].trim();
-            if (!SORTABLE_FIELDS.contains(field)) {
-                field = "id";
-            }
-            Sort.Direction direction = (parts.length > 1 && "desc".equalsIgnoreCase(parts[1].trim()))
-                    ? Sort.Direction.DESC : Sort.Direction.ASC;
-            order = Sort.by(direction, field);
-        }
+        String[] parts = sort == null ? new String[]{"id"} : sort.split(",", -1);
+        String requested = parts[0].trim();
+        String field = SORTABLE_FIELDS.contains(requested) ? requested : "id";
+        Sort.Direction direction = (parts.length > 1 && "desc".equalsIgnoreCase(parts[1].trim()))
+                ? Sort.Direction.DESC : Sort.Direction.ASC;
         String keyword = (q == null || q.isBlank()) ? null : q.trim();
-        return userRepository.searchUsers(keyword, PageRequest.of(safePage, safeSize, order));
+        return userRepository.searchUsers(keyword, PageRequest.of(safePage, safeSize, Sort.by(direction, field)));
     }
 
-    /**
-     * 按 ID 查找用户 (修复了 'FindById' 拼写)
-     */
     public User findUserById(Long id) {
+        AccountAccess.supervisor();
         return userRepository.findById(id).orElse(null);
     }
 
-    /**
-     * 按用户名查找用户（供刷新令牌流程使用）
-     */
-    public User findByUsername(String username) {
-        return userRepository.findByUsername(username).orElse(null);
-    }
-
-    /** 允许写入的角色白名单（与前端 role 值一致，存储为 ROLE_ 前缀大写形式）。 */
-    private static final Set<String> ALLOWED_ROLES = Set.of("USER", "ADMIN", "SUPERADMIN");
-
-    /**
-     * 归一化角色：接受 "user" / "USER" / "ROLE_USER" 等形式，统一存储为 "ROLE_USER"，
-     * 与数据库既有约定（NotificationService/ScheduledReportService 按 ROLE_ 前缀查询）保持一致。
-     */
-    private String normalizeRole(String role) {
-        String clean = role == null ? "" : role.toUpperCase().replace("ROLE_", "").trim();
-        if (!ALLOWED_ROLES.contains(clean)) {
-            throw new RuntimeException("非法角色：" + role);
-        }
-        return "ROLE_" + clean;
-    }
-
-    private void validateUsername(String username) {
-        if (username == null || username.isBlank()) {
-            throw new RuntimeException("用户名不能为空");
-        }
-    }
-
-    /**
-     * 新增用户 (仅 Superadmin)。密码必填，服务端加密。
-     */
     @Transactional
     public User createUser(UserUpsertRequest request) {
+        User actor = AccountAccess.supervisor();
+        lockSupervisor(actor);
         if (request == null) {
-            throw new RuntimeException("请求体不能为空");
+            throw new IllegalArgumentException("请求体不能为空");
         }
-        validateUsername(request.getUsername());
-        if (request.getPassword() == null || request.getPassword().isEmpty()) {
-            throw new RuntimeException("新增用户必须设置初始密码");
-        }
-        if (userRepository.findByUsername(request.getUsername().trim()).isPresent()) {
-            throw new RuntimeException("用户名已存在");
-        }
-        String email = request.getEmail() == null ? null : request.getEmail().trim();
-        if (email != null && !email.isEmpty() && userRepository.findByEmail(email).isPresent()) {
-            throw new RuntimeException("邮箱已被使用");
-        }
-
+        String username = requireUsername(request.getUsername());
+        String email = normalizeEmail(request.getEmail());
+        var role = request.getRole() == null ? AccountRole.USER : requireRole(request.getRole());
+        rejectDuplicates(username, email);
         User user = new User();
-        user.setUsername(request.getUsername().trim());
+        user.setUsername(username);
         user.setName(request.getName());
         user.setEmail(email);
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(normalizeRole(request.getRole() == null ? "USER" : request.getRole()));
-        // 管理端创建的用户视为已激活（无需邮箱验证流程）
+        user.setPassword(encodePassword(request.getPassword()));
+        user.setRole(role.authority());
         user.setVerified(true);
         return userRepository.save(user);
     }
 
-    /**
-     * 更新用户信息 (Admin/Superadmin)
-     */
     @Transactional
     public User updateUser(Long id, UserUpsertRequest request) {
-        User user = findUserById(id);
-        if (user == null) {
-            throw new RuntimeException("未找到用户");
-        }
+        User actor = AccountAccess.supervisor();
+        User user = lockTarget(actor, id).orElseThrow(() -> new IllegalArgumentException("未找到用户"));
         if (request == null) {
-            throw new RuntimeException("请求体不能为空");
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        if (user.isDisabled()) {
+            throw new IllegalArgumentException("该账号已停用，无法编辑");
+        }
+        if (request.getUsername() != null && !request.getUsername().equals(user.getUsername())) {
+            throw new IllegalArgumentException("登录名不可修改，请修改显示名");
         }
 
-        if (request.getUsername() != null && !request.getUsername().isBlank()
-                && !request.getUsername().trim().equals(user.getUsername())) {
-            validateUsername(request.getUsername());
-            if (userRepository.findByUsername(request.getUsername().trim()).isPresent()) {
-                throw new RuntimeException("用户名已存在");
-            }
-            user.setUsername(request.getUsername().trim());
+        var priorRole = AccountRole.parse(user.getRole()).orElse(null);
+        var role = request.getRole() == null ? priorRole : requireRole(request.getRole());
+        if (role == null) {
+            throw new IllegalArgumentException("请选择有效角色");
+        }
+        boolean changingRole = role != priorRole;
+        if (actor.getId().equals(id) && changingRole) {
+            throw new IllegalArgumentException("不能修改自己的角色");
         }
 
-        user.setName(request.getName());
-
-        String email = request.getEmail() == null ? null : request.getEmail().trim();
-        if (email != null && !email.isEmpty() && !email.equals(user.getEmail())
-                && userRepository.findByEmail(email).isPresent()) {
-            throw new RuntimeException("邮箱已被使用");
+        String email = request.hasEmail() ? normalizeEmail(request.getEmail()) : user.getEmail();
+        boolean changingEmail = !Objects.equals(email, user.getEmail());
+        boolean changingPassword = request.getPassword() != null && !request.getPassword().isEmpty();
+        if (!user.isVerified() && (changingRole || changingEmail || changingPassword)) {
+            throw new IllegalArgumentException("请待账号激活后再修改角色、邮箱或密码");
+        }
+        if (changingEmail && email != null && userRepository.findByEmail(email)
+                .filter(other -> !id.equals(other.getId())).isPresent()) {
+            throw new IllegalArgumentException("邮箱已被使用");
+        }
+        if (changingPassword) {
+            user.setPassword(encodePassword(request.getPassword()));
+        }
+        if (request.hasName()) {
+            user.setName(request.getName());
         }
         user.setEmail(email);
-
-        if (request.getRole() != null && !request.getRole().isBlank()) {
-            user.setRole(normalizeRole(request.getRole()));
+        user.setRole(role.authority());
+        if (changingEmail || changingPassword || changingRole) {
+            user.clearVerificationCode();
         }
-
-        // 检查是否传入了新密码
-        if (request.getPassword() != null && !request.getPassword().isEmpty()) {
-            // 加密并更新，同时提升令牌版本使旧会话立即失效
-            user.setPassword(passwordEncoder.encode(request.getPassword()));
-            user.setTokenVersion(user.getTokenVersion() + 1);
-            tokenService.revokeAllRefreshTokensForUser(user.getUsername());
+        if (changingPassword || changingRole) {
+            revokeSessions(user);
         }
-        // 如果密码为空，则保持数据库中的旧密码不变
-
         return userRepository.save(user);
     }
 
-    /**
-     * 删除用户
-     */
+    /** 保留用户主键、用户名、邮箱和借阅关联。重复停用不再增加会话版本。 */
     @Transactional
-    public void deleteUser(Long id) {
-        userRepository.deleteById(id);
+    public boolean deleteUser(Long id) {
+        User actor = AccountAccess.supervisor();
+        if (actor.getId().equals(id)) {
+            throw new IllegalArgumentException("不能停用自己的账号");
+        }
+        var target = lockTarget(actor, id);
+        if (target.isEmpty()) {
+            return false;
+        }
+        User user = target.get();
+        if (!user.isDisabled()) {
+            user.setRole(User.DISABLED);
+            user.setVerified(false);
+            user.clearVerificationCode();
+            revokeSessions(user);
+            userRepository.save(user);
+        }
+        return true;
     }
+
     @Transactional
     public void requestPasswordReset(String email) {
-        // 1. 查找用户
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("操作失败：该邮箱未注册"));
-
-        // 2. 生成 6 位重置码
-        String resetCode = String.format("%06d", new Random().nextInt(999999));
-        user.setVerificationCode(resetCode);
-        user.setVerificationCodeExpiry(LocalDateTime.now().plusMinutes(15)); // 15分钟后过期
-        userRepository.save(user);
-
-        // 3. 异步发送邮件
-        String subject = "LMS 系统 - 密码重置请求";
-        String body = "您正在请求重置LMS系统的密码。\n\n您的 6 位重置码是: " + resetCode + "\n\n该验证码将在15分钟后失效。如果您未请求此操作，请忽略此邮件。";
-        emailService.sendSimpleEmail(user.getEmail(), subject, body);
+        String normalized = normalizeEmail(email);
+        if (normalized == null) {
+            return;
+        }
+        // 未注册、待激活和停用账号均使用相同外部响应，不覆盖注册验证码。
+        userRepository.lockAccountByEmail(normalized).filter(User::isEnabled).ifPresent(user -> {
+            String code = prepareCode(user);
+            userRepository.save(user);
+            emailService.sendSimpleEmail(user.getEmail(), "LMS 系统 - 密码重置请求",
+                    "您的 6 位密码重置码是 " + code + "，有效期 15 分钟。如非本人操作，请忽略此邮件。");
+        });
     }
 
-    /**
-     * 【新增 V2】执行密码重置
-     * (由 API 2: /reset-password 调用)
-     */
     @Transactional
     public void performPasswordReset(String email, String code, String newPassword) {
-        // 1. 查找用户
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("重置失败：未找到用户"));
-
-        // 2. 检查验证码是否过期
-        if (user.getVerificationCodeExpiry() == null || user.getVerificationCodeExpiry().isBefore(LocalDateTime.now())) {
-            throw new RuntimeException("重置失败：验证码已过期，请重新请求");
+        String normalized = normalizeEmail(email);
+        if (normalized == null) {
+            throw invalidCode();
         }
+        User user = userRepository.lockAccountByEmail(normalized)
+                .filter(User::isEnabled).orElseThrow(UserService::invalidCode);
+        requireValidCode(user, code);
+        user.setPassword(encodePassword(newPassword));
+        user.clearVerificationCode();
+        revokeSessions(user);
+        userRepository.save(user);
+    }
 
-        // 3. 检查验证码是否匹配
-        if (user.getVerificationCode() == null || !user.getVerificationCode().equals(code)) {
-            throw new RuntimeException("重置失败：验证码错误");
-        }
-
-        // 4. 验证成功：更新密码并清除验证码
-        user.setPassword(passwordEncoder.encode(newPassword)); // 加密新密码
-        user.setVerificationCode(null);
-        user.setVerificationCodeExpiry(null);
-
-        // P0: 密码重置后使旧令牌全部失效
+    private void revokeSessions(User user) {
         user.setTokenVersion(user.getTokenVersion() + 1);
         tokenService.revokeAllRefreshTokensForUser(user.getUsername());
+    }
 
-        userRepository.save(user);
+    /** 两位管理员同时操作彼此账号时，按主键升序锁住操作者和目标。 */
+    private Optional<User> lockTarget(User actor, Long id) {
+        if (id == null) {
+            throw new IllegalArgumentException("用户编号不能为空");
+        }
+        if (id < actor.getId()) {
+            var target = userRepository.lockAccountById(id);
+            lockSupervisor(actor);
+            return target;
+        }
+        User current = lockSupervisor(actor);
+        return id.equals(actor.getId()) ? Optional.of(current) : userRepository.lockAccountById(id);
+    }
+
+    private User lockSupervisor(User actor) {
+        User current = userRepository.lockAccountById(actor.getId())
+                .orElseThrow(() -> new AccessDeniedException("管理员账号已失效"));
+        return AccountAccess.checkCurrent(actor, current);
+    }
+
+    private static String requireUsername(String value) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("用户名不能为空");
+        }
+        return value.strip();
+    }
+
+    private static String normalizeEmail(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private void rejectDuplicates(String username, String email) {
+        if (userRepository.findByUsername(username).isPresent()) {
+            throw new IllegalArgumentException("用户名已存在");
+        }
+        if (email != null && userRepository.findByEmail(email).isPresent()) {
+            throw new IllegalArgumentException("邮箱已被使用");
+        }
+    }
+
+    private String encodePassword(String password) {
+        if (password == null || password.isBlank()) {
+            throw new IllegalArgumentException("密码不能为空");
+        }
+        return passwordEncoder.encode(password);
+    }
+
+    private static AccountRole requireRole(String value) {
+        return AccountRole.parse(value).orElseThrow(() -> new IllegalArgumentException("请选择有效角色"));
+    }
+
+    private String prepareCode(User user) {
+        String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
+        user.setVerificationCode(code);
+        user.setVerificationCodeExpiry(LocalDateTime.now().plusMinutes(15));
+        return code;
+    }
+
+    private static void requireValidCode(User user, String code) {
+        if (code == null || code.isBlank() || !code.equals(user.getVerificationCode())
+                || user.getVerificationCodeExpiry() == null
+                || !user.getVerificationCodeExpiry().isAfter(LocalDateTime.now())) {
+            throw invalidCode();
+        }
+    }
+
+    private static IllegalArgumentException invalidCode() {
+        return new IllegalArgumentException("验证码无效或已过期");
     }
 }

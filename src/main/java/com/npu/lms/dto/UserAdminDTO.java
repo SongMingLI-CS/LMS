@@ -17,6 +17,7 @@ public class UserAdminDTO {
     private String email;
     private String role;
     private boolean verified;
+    private boolean disabled;
 
     public UserAdminDTO() {
     }
@@ -35,7 +36,7 @@ public class UserAdminDTO {
         if (user == null) {
             return null;
         }
-        return new UserAdminDTO(
+        UserAdminDTO dto = new UserAdminDTO(
                 user.getId(),
                 user.getUsername(),
                 user.getName(),
@@ -43,6 +44,8 @@ public class UserAdminDTO {
                 user.getRole(),
                 user.isVerified()
         );
+        dto.disabled = user.isDisabled();
+        return dto;
     }
 
     public Long getId() { return id; }
@@ -55,6 +58,7 @@ public class UserAdminDTO {
     public void setEmail(String email) { this.email = email; }
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+    public boolean isDisabled() { return disabled; }
     public boolean isVerified() { return verified; }
     public void setVerified(boolean verified) { this.verified = verified; }
 }

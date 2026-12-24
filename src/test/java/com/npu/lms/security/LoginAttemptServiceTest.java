@@ -33,6 +33,7 @@ class LoginAttemptServiceTest {
         user = new User();
         user.setUsername("alice");
         when(userRepository.findByUsername("alice")).thenReturn(Optional.of(user));
+        when(userRepository.lockAccountByUsername("alice")).thenReturn(Optional.of(user));
     }
 
     @Test

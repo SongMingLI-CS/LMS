@@ -1,10 +1,13 @@
 package com.npu.lms.security;
 
+import com.npu.lms.dto.UserDTO;
 import com.npu.lms.entity.RefreshToken;
 import com.npu.lms.entity.User;
 import com.npu.lms.repository.RefreshTokenRepository;
+import com.npu.lms.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,20 +18,16 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Date;
-import java.util.List;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
-/**
- * P0 安全加固：令牌生命周期管理。
- *
- * <ul>
- *   <li>刷新令牌：数据库存储哈希，支持签发、轮换、撤销与按用户批量撤销。</li>
- *   <li>访问令牌：基于 jti 的内存撤销表，登出后在剩余有效期内拒绝该令牌。</li>
- * </ul>
- */
+/** 每次登录创建一行会话，轮换时原地更换摘要，撤销后该会话的访问令牌全部失效。 */
 @Service
 public class TokenService {
+    private static final Pattern REFRESH_FORMAT = Pattern.compile(
+            "v2\\.([1-9][0-9]{0,18})\\.([0-9]{1,19})\\.[A-Za-z0-9_-]{64}");
 
     @Value("${app.jwt.refresh-ttl-days:7}")
     private long refreshTtlDays;
@@ -36,90 +35,118 @@ public class TokenService {
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
 
-    private final SecureRandom secureRandom = new SecureRandom();
+    @Autowired
+    private UserRepository userRepository;
 
-    /** 已撤销访问令牌：jti -> 过期时间(毫秒)，用于在剩余有效期内拒绝已登出令牌 */
+    @Autowired
+    private JwtTokenProvider tokenProvider;
+
+    private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, Long> revokedJti = new ConcurrentHashMap<>();
 
-    /**
-     * 为用户签发一枚新的刷新令牌，返回原始令牌（仅此一次可见）。
-     */
+    /** 密码核验后再次检查锁内账号，禁止以旧密码检查结果签发新版本的会话。 */
     @Transactional
-    public String issueRefreshToken(User user) {
-        String raw = newRawToken();
-        RefreshToken token = new RefreshToken();
-        token.setTokenHash(sha256(raw));
-        token.setUsername(user.getUsername());
-        token.setExpiry(LocalDateTime.now().plusDays(refreshTtlDays));
-        token.setRevoked(false);
-        token.setCreatedAt(LocalDateTime.now());
-        refreshTokenRepository.save(token);
-        return raw;
+    public JwtResponse startSession(User authenticated) {
+        User current = userRepository.lockAccountById(authenticated.getId())
+                .orElseThrow(() -> new DisabledException("账号已失效"));
+        AccountAccess.checkCurrent(authenticated, current);
+        current.setFailedAttempts(0);
+        current.setLockedUntil(null);
+        RefreshToken session = new RefreshToken();
+        session.setUsername(current.getUsername());
+        session.setCreatedAt(LocalDateTime.now());
+        return issuePair(current, session);
     }
 
     /**
-     * 校验并轮换刷新令牌：撤销旧令牌，返回所属用户名。
+     * 先按整个凭据的摘要定位会话，随后依次锁账号和会话，核对当前摘要。
+     * 签发、存储和旧凭据失效同事务提交，任何一步失败都由 Spring 回滚。
      */
     @Transactional
-    public String rotateRefreshToken(String rawToken) {
-        RefreshToken stored = refreshTokenRepository.findByTokenHash(sha256(rawToken))
-                .orElseThrow(() -> new IllegalArgumentException("刷新令牌无效"));
-        if (stored.isRevoked()) {
-            throw new IllegalArgumentException("刷新令牌已撤销");
+    public JwtResponse rotateRefreshToken(String rawToken) {
+        var fields = REFRESH_FORMAT.matcher(rawToken == null ? "" : rawToken);
+        if (!fields.matches()) {
+            throw invalidRefresh();
         }
-        if (stored.getExpiry().isBefore(LocalDateTime.now())) {
-            throw new IllegalArgumentException("刷新令牌已过期");
+        String hash = sha256(rawToken);
+        Long sessionId = refreshTokenRepository.findSessionIdByHash(hash)
+                .orElseThrow(TokenService::invalidRefresh);
+        long userId = Long.parseLong(fields.group(1));
+        long version = Long.parseLong(fields.group(2));
+        User current = userRepository.lockAccountById(userId).orElseThrow(TokenService::invalidRefresh);
+        if (!AccountAccess.available(current) || current.getTokenVersion() != version) {
+            throw invalidRefresh();
         }
-        stored.setRevoked(true);
-        stored.setRevokedAt(LocalDateTime.now());
-        refreshTokenRepository.save(stored);
-        return stored.getUsername();
+        RefreshToken session = refreshTokenRepository.lockSessionById(sessionId)
+                .orElseThrow(TokenService::invalidRefresh);
+        if (!hash.equals(session.getTokenHash()) || session.isRevoked()
+                || !current.getUsername().equals(session.getUsername())
+                || session.getExpiry() == null || !session.getExpiry().isAfter(LocalDateTime.now())) {
+            throw invalidRefresh();
+        }
+        return issuePair(current, session);
     }
 
-    /**
-     * 撤销单枚刷新令牌（登出时调用）。
-     */
+    private JwtResponse issuePair(User user, RefreshToken session) {
+        byte[] random = new byte[48];
+        secureRandom.nextBytes(random);
+        // ID 与版本只在完整摘要匹配后才可信，不从旧用户名推测归属。
+        String raw = "v2." + user.getId() + "." + user.getTokenVersion() + "."
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        session.setTokenHash(sha256(raw));
+        session.setExpiry(LocalDateTime.now().plusDays(refreshTtlDays));
+        RefreshToken saved = refreshTokenRepository.save(session);
+        String access = tokenProvider.generateAccessToken(user, saved.getId());
+        var profile = new UserDTO(user.getId(), user.getUsername(), user.getName(), user.getRole());
+        return new JwtResponse(access, raw, profile);
+    }
+
+    public boolean isSessionActive(JwtTokenProvider.Identity identity) {
+        return !isAccessTokenRevoked(identity.jti())
+                && refreshTokenRepository.existsByIdAndUsernameAndRevokedFalseAndExpiryAfter(
+                        identity.sessionId(), identity.username(), LocalDateTime.now());
+    }
+
+    /** 使用已签名的稳定会话编号注销，覆盖并发刷新先一步换掉摘要的情形。 */
     @Transactional
-    public void revokeRefreshToken(String rawToken) {
-        refreshTokenRepository.findByTokenHash(sha256(rawToken)).ifPresent(stored -> {
-            if (!stored.isRevoked()) {
-                stored.setRevoked(true);
-                stored.setRevokedAt(LocalDateTime.now());
-                refreshTokenRepository.save(stored);
-            }
-        });
+    public void logout(String jwt, String rawToken) {
+        var identity = jwt == null ? null : tokenProvider.readIdentity(jwt).orElse(null);
+        if (identity != null) {
+            refreshTokenRepository.lockSessionById(identity.sessionId())
+                    .filter(session -> identity.username().equals(session.getUsername()))
+                    .ifPresent(this::revoke);
+            revokeAccessToken(identity.jti(), identity.expiry());
+        } else if (rawToken != null && REFRESH_FORMAT.matcher(rawToken).matches()) {
+            String hash = sha256(rawToken);
+            refreshTokenRepository.findSessionIdByHash(hash)
+                    .flatMap(refreshTokenRepository::lockSessionById)
+                    // 摘要匹配时已证明持有该会话，等待行锁期间轮换也要一并撤销。
+                    .ifPresent(this::revoke);
+        }
     }
 
-    /**
-     * 撤销某用户的所有刷新令牌（改密/重置密码时调用，使旧会话失效）。
-     */
     @Transactional
     public void revokeAllRefreshTokensForUser(String username) {
-        List<RefreshToken> tokens = refreshTokenRepository.findAllByUsername(username);
-        for (RefreshToken token : tokens) {
-            if (!token.isRevoked()) {
-                token.setRevoked(true);
-                token.setRevokedAt(LocalDateTime.now());
-            }
-        }
-        refreshTokenRepository.saveAll(tokens);
+        refreshTokenRepository.findAllByUsername(username).forEach(this::revoke);
     }
 
-    /**
-     * 将访问令牌的 jti 加入撤销表，直到其自然过期。
-     */
+    private void revoke(RefreshToken session) {
+        if (!session.isRevoked()) {
+            session.setRevoked(true);
+            session.setRevokedAt(LocalDateTime.now());
+            refreshTokenRepository.save(session);
+        }
+    }
+
     public void revokeAccessToken(String jti, Date expiry) {
         if (jti == null || expiry == null) {
             return;
         }
         revokedJti.put(jti, expiry.getTime());
         long now = System.currentTimeMillis();
-        revokedJti.entrySet().removeIf(e -> e.getValue() < now);
+        revokedJti.entrySet().removeIf(entry -> entry.getValue() < now);
     }
 
-    /**
-     * 判断访问令牌是否已被撤销。
-     */
     public boolean isAccessTokenRevoked(String jti) {
         if (jti == null) {
             return false;
@@ -135,21 +162,14 @@ public class TokenService {
         return true;
     }
 
-    private String newRawToken() {
-        byte[] bytes = new byte[48];
-        secureRandom.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    private static IllegalArgumentException invalidRefresh() {
+        return new IllegalArgumentException("刷新令牌无效或已过期");
     }
 
-    private String sha256(String input) {
+    private static String sha256(String input) {
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : hash) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
+            var hash = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 算法不可用", e);
         }

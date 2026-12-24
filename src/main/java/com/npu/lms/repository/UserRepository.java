@@ -1,6 +1,8 @@
 package com.npu.lms.repository;
 
 import com.npu.lms.entity.User;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -23,6 +25,18 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     // 【修复】添加 Spring Security 登录所需的 findByUsername
     Optional<User> findByUsername(String username);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> lockAccountById(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.username = :username")
+    Optional<User> lockAccountByUsername(@Param("username") String username);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.email = :email")
+    Optional<User> lockAccountByEmail(@Param("email") String email);
 
     // 【新增 P1】用户管理页服务端检索 + 分页（q 匹配用户名/姓名）
     @Query("SELECT u FROM User u WHERE (:q IS NULL OR :q = '' " +

@@ -27,7 +27,7 @@ public class AuditLogService {
             auditLogRepository.save(entity);
         } catch (Exception e) {
             // 异步任务中，我们只打印错误，不抛出异常
-            log.error("保存审计日志失败: action={}, user={}, error={}", action, username, e.getMessage());
+            log.error("保存审计日志失败: action={}, error={}", action, e.getClass().getSimpleName());
         }
     }
 }
