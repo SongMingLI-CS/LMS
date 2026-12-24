@@ -1,89 +1,126 @@
 package com.npu.lms.service;
 
 import com.npu.lms.entity.SystemConfig;
+import com.npu.lms.exception.CirculationConflictException;
 import com.npu.lms.repository.SystemConfigRepository;
-import jakarta.annotation.PostConstruct; // 引入 PostConstruct
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap; // 引入线程安全的 Map
-import java.util.stream.Collectors;
 
 @Service
 public class SystemConfigService {
+    private final SystemConfigRepository configRepository;
+    private final Clock clock;
 
-    private static final Logger log = LoggerFactory.getLogger(SystemConfigService.class);
-
-    @Autowired
-    private SystemConfigRepository configRepository;
-
-    // 1. 使用线程安全的 ConcurrentHashMap 作为内存缓存
-    private final Map<String, String> configCache = new ConcurrentHashMap<>();
-
-    /**
-     * @PostConstruct 注解确保此方法在 Spring Boot 应用启动时自动执行
-     * 它会从数据库加载所有配置到缓存中
-     */
-    @PostConstruct
-    public void loadConfigCache() {
-        log.info("【系统配置】开始加载配置到缓存...");
-        List<SystemConfig> configs = configRepository.findAll();
-        for (SystemConfig config : configs) {
-            configCache.put(config.getConfigKey(), config.getConfigValue());
-        }
-        log.info("【系统配置】加载完成。共 {} 条配置。", configs.size());
+    public SystemConfigService(SystemConfigRepository configRepository, Clock clock) {
+        this.configRepository = configRepository;
+        this.clock = clock;
     }
 
-    // --- 2. 提供获取具体配置的 Getter 方法 (带默认值) ---
+    private enum Rule {
+        MAX_BORROW_LIMIT(5), MAX_RENEWAL_LIMIT(1), RESERVATION_EXPIRY_DAYS(3), LOAN_PERIOD_DAYS(30);
+
+        final int fallback;
+
+        Rule(int fallback) {
+            this.fallback = fallback;
+        }
+
+        static Rule known(String key) {
+            for (Rule candidate : values()) {
+                if (candidate.name().equals(key)) {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+    }
+
+    public static final class RuleNotFoundException extends RuntimeException {
+        public RuleNotFoundException() {
+            super("未找到该借阅规则");
+        }
+    }
 
     public int getMaxBorrowLimit() {
-        // 从缓存中读取, 如果不存在则提供一个安全的默认值 5
-        return Integer.parseInt(configCache.getOrDefault("MAX_BORROW_LIMIT", "5"));
+        return read(Rule.MAX_BORROW_LIMIT);
     }
 
     public int getMaxRenewalLimit() {
-        return Integer.parseInt(configCache.getOrDefault("MAX_RENEWAL_LIMIT", "1"));
+        return read(Rule.MAX_RENEWAL_LIMIT);
     }
 
     public int getReservationExpiryDays() {
-        return Integer.parseInt(configCache.getOrDefault("RESERVATION_EXPIRY_DAYS", "3"));
+        return read(Rule.RESERVATION_EXPIRY_DAYS);
     }
 
     public int getLoanPeriodDays() {
-        return Integer.parseInt(configCache.getOrDefault("LOAN_PERIOD_DAYS", "30"));
+        return read(Rule.LOAN_PERIOD_DAYS);
     }
 
-    // --- 3. 提供给 Controller 使用的方法 ---
+    /** 让事务决定可见性。只在缺行时沿用原默认值，已损坏的规则不得被静默替换。 */
+    private int read(Rule rule) {
+        var config = configRepository.findByConfigKey(rule.name());
+        if (config.isEmpty()) {
+            return rule.fallback;
+        }
+        try {
+            return parse(rule, config.get().getConfigValue());
+        } catch (IllegalArgumentException invalid) {
+            throw new CirculationConflictException("借阅规则配置无效，请联系超级管理员核对");
+        }
+    }
 
-    /**
-     * 获取所有配置列表 (供超级管理员页面显示)
-     */
+    @PreAuthorize("hasRole('SUPERADMIN')")
     public List<SystemConfig> getAllConfigs() {
-        // 直接从数据库读取，确保数据最新
-        return configRepository.findAll();
+        return configRepository.findAll().stream()
+                .filter(row -> Rule.known(row.getConfigKey()) != null)
+                .toList();
     }
 
-    /**
-     * 更新配置 (供超级管理员使用)
-     */
+    @PreAuthorize("hasRole('SUPERADMIN')")
     @Transactional
     public SystemConfig updateConfig(String key, String value) {
+        Rule rule = Rule.known(key);
+        if (rule == null) {
+            throw new RuleNotFoundException();
+        }
         SystemConfig config = configRepository.findByConfigKey(key)
-                .orElseThrow(() -> new RuntimeException("未找到配置项: " + key));
+                .filter(row -> key.equals(row.getConfigKey()))
+                .orElseThrow(RuleNotFoundException::new);
+        int parsed = parse(rule, value);
+        config.setConfigValue(Integer.toString(parsed));
+        return configRepository.save(config);
+    }
 
-        // 1. 更新数据库
-        config.setConfigValue(value);
-        SystemConfig updatedConfig = configRepository.save(config);
-
-        // 2. 更新缓存
-        configCache.put(key, value);
-        log.info("【系统配置】配置项 {} 已更新为: {}", key, value);
-
-        return updatedConfig;
+    private int parse(Rule rule, String value) {
+        final int number;
+        try {
+            number = Integer.parseInt(value);
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("请输入有效的整数");
+        }
+        switch (rule) {
+            case MAX_RENEWAL_LIMIT -> {
+                if (number < 0) {
+                    throw new IllegalArgumentException("最大续借次数不能为负数");
+                }
+            }
+            case MAX_BORROW_LIMIT -> {
+                if (number <= 0) {
+                    throw new IllegalArgumentException("最大借阅数量必须大于零");
+                }
+            }
+            case LOAN_PERIOD_DAYS, RESERVATION_EXPIRY_DAYS -> {
+                if (!CirculationRules.validDeadline(LocalDate.now(clock), number)) {
+                    throw new IllegalArgumentException("天数必须为正整数，且截止日期不能超过 9999 年 12 月 31 日");
+                }
+            }
+        }
+        return number;
     }
 }

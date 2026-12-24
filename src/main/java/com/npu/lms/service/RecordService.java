@@ -127,7 +127,7 @@ public class RecordService {
     }
 
     private void startLoan(BorrowRecord loan, LocalDateTime now) {
-        LocalDate due = now.toLocalDate().plusDays(positiveDays(configService.getLoanPeriodDays()));
+        LocalDate due = deadlineAfter(now.toLocalDate(), configService.getLoanPeriodDays());
         loan.setBorrowTime(now);
         loan.setDueDate(due);
         loan.setReservationExpiryDate(null);
@@ -156,7 +156,7 @@ public class RecordService {
         if (loan.getRenewalCount() >= configService.getMaxRenewalLimit()) {
             throw new CirculationConflictException("已达到最大续借次数");
         }
-        loan.setDueDate(loan.getDueDate().plusDays(positiveDays(configService.getLoanPeriodDays())));
+        loan.setDueDate(deadlineAfter(loan.getDueDate(), configService.getLoanPeriodDays()));
         loan.setRenewalCount(loan.getRenewalCount() + 1);
         return toDto(loan);
     }

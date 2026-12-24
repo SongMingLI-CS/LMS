@@ -340,6 +340,18 @@ class CirculationCommandTest {
     }
 
     @Test
+    void renewalChecksTheExistingDueDateAgainstMysqlDateRange() {
+        BorrowRecord loan = row(10, "borrowed", reader);
+        LocalDate last = LocalDate.of(9999, 12, 31);
+        loan.setDueDate(last.minusDays(29));
+        assertThatThrownBy(() -> service.renewBook(10L, reader)).isInstanceOf(CirculationConflictException.class);
+        assertThat(loan.getDueDate()).isEqualTo(last.minusDays(29));
+        assertThat(loan.getRenewalCount()).isZero();
+        loan.setDueDate(last.minusDays(30));
+        assertThat(service.renewBook(10L, reader).getDueDate()).isEqualTo(last);
+    }
+
+    @Test
     void renewalChecksDueDateAndLimitAndExtendsFromOriginalDate() {
         BorrowRecord record = row(10, "borrowed", reader);
         assertThatThrownBy(() -> service.renewBook(10L, reader)).isInstanceOf(CirculationConflictException.class);

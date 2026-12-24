@@ -76,7 +76,7 @@ public class ReservationAllocator {
     }
 
     private LocalDate deadline(LocalDate today) {
-        return today.plusDays(positiveDays(config.getReservationExpiryDays()));
+        return deadlineAfter(today, config.getReservationExpiryDays());
     }
 
     private void assign(BorrowRecord reservation, LocalDate expiry) {

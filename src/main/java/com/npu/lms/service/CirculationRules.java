@@ -8,6 +8,8 @@ import com.npu.lms.exception.CirculationConflictException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
@@ -57,10 +59,17 @@ final class CirculationRules {
         return records.stream().findFirst();
     }
 
-    static int positiveDays(int days) {
-        if (days <= 0) {
-            throw new CirculationConflictException("期限配置无效，请联系管理员");
+    private static final LocalDate MYSQL_DATE_MAX = LocalDate.of(9999, 12, 31);
+
+    static boolean validDeadline(LocalDate start, int days) {
+        return days > 0 && days <= ChronoUnit.DAYS.between(start, MYSQL_DATE_MAX);
+    }
+
+    /** 续借从已有应还日计算，配置本身合法时也可能超过 MySQL DATE 的范围。 */
+    static LocalDate deadlineAfter(LocalDate start, int days) {
+        if (!validDeadline(start, days)) {
+            throw new CirculationConflictException("期限无效或截止日期超出可保存范围，请联系管理员");
         }
-        return days;
+        return start.plusDays(days);
     }
 }
