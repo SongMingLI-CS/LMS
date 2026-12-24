@@ -2,163 +2,166 @@ package com.npu.lms.service;
 
 import com.npu.lms.dto.CreatePurchaseOrderRequest;
 import com.npu.lms.dto.PurchaseOrderItemRequest;
-import com.npu.lms.entity.Book;
-import com.npu.lms.entity.BookBatch;
 import com.npu.lms.entity.PurchaseOrder;
 import com.npu.lms.entity.PurchaseOrderItem;
 import com.npu.lms.entity.Supplier;
-import com.npu.lms.repository.BookBatchRepository;
-import com.npu.lms.repository.BookRepository;
+import com.npu.lms.exception.CirculationConflictException;
 import com.npu.lms.repository.PurchaseOrderRepository;
 import com.npu.lms.repository.SupplierRepository;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
-/**
- * P2 采购与资产：供应商 + 采购订单 + 验收入库。
- *
- * <p>验收入库时会自动：查/建书目 -> 增加库存 -> 记录批次 -> 生成馆藏单册，
- * 与馆藏建模闭环。</p>
- */
+import static com.npu.lms.service.InventoryRules.*;
+
 @Service
 public class PurchaseOrderService {
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal("9999999999.99");
+    private final PurchaseOrderRepository orders;
+    private final SupplierRepository suppliers;
+    private final InventoryIntakeService intake;
 
-    @Autowired
-    private PurchaseOrderRepository orderRepository;
-
-    @Autowired
-    private SupplierRepository supplierRepository;
-
-    @Autowired
-    private BookRepository bookRepository;
-
-    @Autowired
-    private BookBatchRepository bookBatchRepository;
-
-    @Autowired
-    private BookItemService bookItemService;
-
-    // --- 供应商 ---
+    public PurchaseOrderService(PurchaseOrderRepository orders, SupplierRepository suppliers,
+                                InventoryIntakeService intake) {
+        this.orders = orders;
+        this.suppliers = suppliers;
+        this.intake = intake;
+    }
 
     @Transactional
     public Supplier createSupplier(Supplier supplier) {
-        if (supplierRepository.findByName(supplier.getName()).isPresent()) {
-            throw new RuntimeException("供应商已存在: " + supplier.getName());
+        if (supplier == null || supplier.getId() != null) {
+            throw new IllegalArgumentException("新供应商不能指定主键");
         }
-        return supplierRepository.save(supplier);
+        supplier.setName(required(supplier.getName(), "供应商名称"));
+        if (suppliers.findByName(supplier.getName()).isPresent()) {
+            throw new CirculationConflictException("供应商已存在");
+        }
+        return suppliers.save(supplier);
     }
 
     public List<Supplier> listSuppliers() {
-        return supplierRepository.findAll();
+        return suppliers.findAll();
     }
-
-    // --- 采购订单 ---
 
     @Transactional
     public PurchaseOrder createOrder(CreatePurchaseOrderRequest request) {
-        if (request.getItems() == null || request.getItems().isEmpty()) {
-            throw new RuntimeException("订单明细不能为空");
+        if (request == null || request.getSupplierId() == null || request.getSupplierId() <= 0) {
+            throw new IllegalArgumentException("请选择供应商");
         }
-        Supplier supplier = supplierRepository.findById(request.getSupplierId())
-                .orElseThrow(() -> new RuntimeException("未找到供应商"));
-
+        checkSize(request.getItems());
         PurchaseOrder order = new PurchaseOrder();
         order.setOrderNo(generateOrderNo());
-        order.setSupplier(supplier);
         order.setOrderDate(LocalDate.now());
         order.setStatus(PurchaseOrder.STATUS_DRAFT);
         order.setRemark(request.getRemark());
 
-        BigDecimal total = BigDecimal.ZERO;
-        for (PurchaseOrderItemRequest itemReq : request.getItems()) {
-            if (itemReq.getIsbn() == null || itemReq.getIsbn().isBlank() || itemReq.getQuantity() <= 0) {
-                throw new RuntimeException("订单明细的 ISBN 与数量必须有效");
+        for (PurchaseOrderItemRequest entry : request.getItems()) {
+            if (entry == null) {
+                throw new IllegalArgumentException("订单明细不能为空");
             }
-            PurchaseOrderItem item = new PurchaseOrderItem();
-            item.setPurchaseOrder(order);
-            item.setIsbn(itemReq.getIsbn().trim());
-            item.setTitle(itemReq.getTitle() == null ? "" : itemReq.getTitle());
-            item.setQuantity(itemReq.getQuantity());
-            item.setUnitPrice(itemReq.getUnitPrice());
-            order.getItems().add(item);
-            if (item.getUnitPrice() != null) {
-                total = total.add(item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
+            PurchaseOrderItem line = new PurchaseOrderItem();
+            line.setPurchaseOrder(order);
+            line.setIsbn(required(entry.getIsbn(), "ISBN"));
+            line.setTitle(required(entry.getTitle(), "书名"));
+            line.setQuantity(entry.getQuantity());
+            line.setUnitPrice(entry.getUnitPrice());
+            order.getItems().add(line);
+        }
+        order.setTotalAmount(validateAndTotal(order.getItems()));
+        order.setSupplier(suppliers.findById(request.getSupplierId())
+                .orElseThrow(() -> new IllegalArgumentException("未找到供应商")));
+        return orders.save(order);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PurchaseOrder receiveOrder(Long orderId) {
+        PurchaseOrder order = lockDraft(orderId);
+        BigDecimal total = validateAndTotal(order.getItems());
+        Map<String, List<PurchaseOrderItem>> grouped = new TreeMap<>(ISBN_ORDER);
+        for (PurchaseOrderItem line : order.getItems()) {
+            if (line.getId() == null) {
+                throw new CirculationConflictException("采购明细缺少来源编号");
             }
+            grouped.computeIfAbsent(line.getIsbn().strip(), key -> new ArrayList<>()).add(line);
+        }
+        for (var entry : grouped.entrySet()) {
+            List<PurchaseOrderItem> lines = entry.getValue();
+            lines.sort(Comparator.comparing(PurchaseOrderItem::getId));
+            intake.receive(entry.getKey(), lines, order.getSupplier().getName());
         }
         order.setTotalAmount(total);
-        return orderRepository.save(order);
-    }
-
-    /**
-     * 验收入库：将草稿订单的每项转化为实际馆藏。
-     */
-    @Transactional
-    public PurchaseOrder receiveOrder(Long orderId) {
-        PurchaseOrder order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("未找到订单"));
-        if (!PurchaseOrder.STATUS_DRAFT.equals(order.getStatus())) {
-            throw new RuntimeException("只有草稿状态订单可以验收");
-        }
-        for (PurchaseOrderItem item : order.getItems()) {
-            receiveItem(item, order.getSupplier());
-        }
         order.setStatus(PurchaseOrder.STATUS_RECEIVED);
-        return orderRepository.save(order);
+        return order;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PurchaseOrder cancelOrder(Long orderId) {
-        PurchaseOrder order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("未找到订单"));
-        if (!PurchaseOrder.STATUS_DRAFT.equals(order.getStatus())) {
-            throw new RuntimeException("只有草稿状态订单可以取消");
-        }
+        PurchaseOrder order = lockDraft(orderId);
+        order.getItems().size(); // 在事务内读取回执明细，控制器不依赖 OpenEntityManagerInView。
         order.setStatus(PurchaseOrder.STATUS_CANCELLED);
-        return orderRepository.save(order);
+        return order;
     }
 
+    @Transactional(readOnly = true)
     public List<PurchaseOrder> listOrders() {
-        return orderRepository.findAll();
+        return orders.findAll();
     }
 
-    private void receiveItem(PurchaseOrderItem item, Supplier supplier) {
-        Book book = bookRepository.findByIsbn(item.getIsbn()).orElse(null);
-        if (book == null) {
-            // 新书目：先落库获得 ID，便于后续生成单册
-            book = new Book();
-            book.setTitle(item.getTitle());
-            book.setAuthor("未知");
-            book.setIsbn(item.getIsbn());
-            book.setStock(0);
-            book.setAvailable(0);
-            book.setStatus("可借");
-            book = bookRepository.save(book);
+    private PurchaseOrder lockDraft(Long orderId) {
+        PurchaseOrder order = orders.lockById(orderId)
+                .orElseThrow(() -> new CirculationConflictException("未找到订单"));
+        if (!PurchaseOrder.STATUS_DRAFT.equals(order.getStatus())) {
+            throw new CirculationConflictException("订单已处理，请刷新后核对");
         }
-        book.setStock(book.getStock() + item.getQuantity());
-        book.setAvailable(book.getAvailable() + item.getQuantity());
-        bookRepository.save(book);
+        return order;
+    }
 
-        // 记录入库批次
-        BookBatch batch = new BookBatch();
-        batch.setBook(book);
-        batch.setQuantity(item.getQuantity());
-        batch.setSupplier(supplier.getName());
-        batch.setPrice(item.getUnitPrice());
-        bookBatchRepository.save(batch);
+    private static void checkSize(List<?> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > MAX_LINES) {
+            throw new IllegalArgumentException("订单须包含 1 至 " + MAX_LINES + " 条明细");
+        }
+    }
 
-        // 生成馆藏单册
-        bookItemService.addItemsToBook(book, item.getQuantity());
+    /** 验收时再次核验，避免缺少校验的早期草稿绕开入库数量和金额约束。 */
+    private static BigDecimal validateAndTotal(List<PurchaseOrderItem> lines) {
+        checkSize(lines);
+        BigDecimal total = BigDecimal.ZERO;
+        int count = 0;
+        boolean complete = true;
+        for (PurchaseOrderItem line : lines) {
+            required(line.getIsbn(), "ISBN");
+            required(line.getTitle(), "书名");
+            if (line.getQuantity() <= 0 || line.getQuantity() > MAX_COPIES - count) {
+                throw new IllegalArgumentException("每行须为正整数，整单不超过 " + MAX_COPIES + " 册");
+            }
+            count += line.getQuantity();
+            BigDecimal price = line.getUnitPrice();
+            validatePrice(price);
+            if (price == null) {
+                complete = false;
+            } else {
+                total = total.add(price.multiply(BigDecimal.valueOf(line.getQuantity())));
+                if (total.compareTo(MAX_AMOUNT) > 0) {
+                    throw new IllegalArgumentException("订单总金额超出上限");
+                }
+            }
+        }
+        return complete ? total : null;
     }
 
     private String generateOrderNo() {
         return "PO" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-"
-                + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(java.util.Locale.ROOT);
     }
 }

@@ -1,6 +1,7 @@
 package com.npu.lms.controller;
 
 import com.npu.lms.dto.CategoryStatsDTO;
+import com.npu.lms.dto.CreateBookRequest;
 import com.npu.lms.dto.StagnantBookDTO;
 import com.npu.lms.entity.Book;
 import com.npu.lms.service.BookService;
@@ -57,9 +58,8 @@ public class BookController {
 
     // 图书入库 (新增)
     @PostMapping
-    public Book createBook(@RequestBody Book book) {
-        // 在 V2 中，我们应该使用 DTO，但目前保持实体以匹配前端
-        return bookService.saveBook(book);
+    public Book createBook(@RequestBody CreateBookRequest request) {
+        return bookService.saveBook(request.toBook());
     }
 
     // 图书编辑 (更新)
@@ -87,13 +87,11 @@ public class BookController {
             return ResponseEntity.badRequest().body(Map.of("message", "上传文件不能为空"));
         }
 
-        try {
-            Map<String, Object> result = bookService.importBooksFromExcel(file);
-            return ResponseEntity.ok(result);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "导入失败: " + e.getMessage()));
+        Map<String, Object> result = bookService.importBooksFromExcel(file);
+        if (result.containsKey("message")) {
+            return ResponseEntity.badRequest().body(result);
         }
+        return ResponseEntity.ok(result);
     }
 
     /**

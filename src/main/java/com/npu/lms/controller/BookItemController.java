@@ -41,6 +41,6 @@ public class BookItemController {
     @PostMapping("/sync")
     public ResponseEntity<?> syncItems() {
         int created = bookItemService.syncAllBooks();
-        return ResponseEntity.ok(Map.of("message", "馆藏单册回填完成", "created", created));
+        return ResponseEntity.ok(Map.of("message", "已补全缺少单册的书目。条码仅为编目快照，尚未核实实物与借阅归属", "created", created));
     }
 }

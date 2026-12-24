@@ -8,7 +8,7 @@ import com.npu.lms.repository.BookRepository;
 import com.npu.lms.repository.BranchRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
+import java.time.Clock;
 
 import java.util.List;
 import java.util.Optional;
@@ -31,10 +31,7 @@ class BookItemServiceTest {
         branchRepository = mock(BranchRepository.class);
         BookRepository bookRepository = mock(BookRepository.class);
 
-        service = new BookItemService();
-        ReflectionTestUtils.setField(service, "bookItemRepository", bookItemRepository);
-        ReflectionTestUtils.setField(service, "branchRepository", branchRepository);
-        ReflectionTestUtils.setField(service, "bookRepository", bookRepository);
+        service = new BookItemService(bookItemRepository, branchRepository, bookRepository, Clock.systemUTC());
 
         Branch branch = new Branch();
         branch.setName("主馆");
@@ -44,7 +41,7 @@ class BookItemServiceTest {
     }
 
     @Test
-    void generatesStockItemsWithCorrectStatusSplit() {
+    void generatedBarcodesCannotAssertTheLocationOfUnboundLoans() {
         Book book = new Book();
         book.setId(1L);
         book.setStock(5);
@@ -53,8 +50,8 @@ class BookItemServiceTest {
         List<BookItem> items = service.generateItemsForBook(book);
 
         assertEquals(5, items.size());
-        assertEquals(3, items.stream().filter(i -> BookItem.STATUS_AVAILABLE.equals(i.getStatus())).count());
-        assertEquals(2, items.stream().filter(i -> BookItem.STATUS_BORROWED.equals(i.getStatus())).count());
+        assertEquals(5, items.stream().filter(i -> BookItem.STATUS_UNVERIFIED.equals(i.getStatus())).count());
+        assertEquals("catalog_snapshot", items.get(0).getVerificationState());
         assertEquals("BC000001-001", items.get(0).getBarcode());
         assertEquals("BC000001-005", items.get(4).getBarcode());
         assertEquals("主馆", items.get(0).getBranch().getName());

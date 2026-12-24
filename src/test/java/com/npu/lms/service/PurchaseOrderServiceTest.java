@@ -3,7 +3,6 @@ package com.npu.lms.service;
 import com.npu.lms.dto.CreatePurchaseOrderRequest;
 import com.npu.lms.dto.PurchaseOrderItemRequest;
 import com.npu.lms.entity.Book;
-import com.npu.lms.entity.BookBatch;
 import com.npu.lms.entity.Branch;
 import com.npu.lms.entity.PurchaseOrder;
 import com.npu.lms.entity.PurchaseOrderItem;
@@ -17,7 +16,7 @@ import com.npu.lms.repository.SupplierRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.test.util.ReflectionTestUtils;
+import java.time.Clock;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -27,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -52,26 +50,17 @@ class PurchaseOrderServiceTest {
         bookItemRepository = mock(BookItemRepository.class);
         BranchRepository branchRepository = mock(BranchRepository.class);
 
-        // BookItemService 是具体类，Java 25 + Mockito inline mock 无法直接 mock，
-        // 因此注入真实实例 + mock 其依赖。
-        BookItemService realBookItemService = new BookItemService();
+        BookItemService realBookItemService =
+                new BookItemService(bookItemRepository, branchRepository, bookRepository, Clock.systemUTC());
         Branch branch = new Branch();
         branch.setId(1L);
         branch.setCode("MAIN");
         branch.setName("主馆");
         when(branchRepository.findByCode("MAIN")).thenReturn(Optional.of(branch));
-        when(bookItemRepository.countByBookId(anyLong())).thenReturn(0L);
         when(bookItemRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
-        ReflectionTestUtils.setField(realBookItemService, "bookItemRepository", bookItemRepository);
-        ReflectionTestUtils.setField(realBookItemService, "branchRepository", branchRepository);
-        ReflectionTestUtils.setField(realBookItemService, "bookRepository", bookRepository);
-
-        service = new PurchaseOrderService();
-        ReflectionTestUtils.setField(service, "orderRepository", orderRepository);
-        ReflectionTestUtils.setField(service, "supplierRepository", supplierRepository);
-        ReflectionTestUtils.setField(service, "bookRepository", bookRepository);
-        ReflectionTestUtils.setField(service, "bookBatchRepository", bookBatchRepository);
-        ReflectionTestUtils.setField(service, "bookItemService", realBookItemService);
+        service = new PurchaseOrderService(orderRepository, supplierRepository,
+                new InventoryIntakeService(bookRepository, bookBatchRepository, realBookItemService,
+                        mock(ReservationAllocator.class)));
     }
 
     @Test
@@ -112,6 +101,7 @@ class PurchaseOrderServiceTest {
         order.setStatus(PurchaseOrder.STATUS_DRAFT);
 
         PurchaseOrderItem item = new PurchaseOrderItem();
+        item.setId(55L);
         item.setPurchaseOrder(order);
         item.setIsbn("978-222");
         item.setTitle("新书");
@@ -119,8 +109,8 @@ class PurchaseOrderServiceTest {
         item.setUnitPrice(new BigDecimal("10"));
         order.getItems().add(item);
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
-        when(bookRepository.findByIsbn("978-222")).thenReturn(Optional.empty());
+        when(orderRepository.lockById(1L)).thenReturn(Optional.of(order));
+        when(bookRepository.lockByIsbn("978-222")).thenReturn(Optional.empty());
         when(bookRepository.save(any(Book.class))).thenAnswer(inv -> {
             Book book = inv.getArgument(0);
             if (book.getId() == null) {
@@ -128,8 +118,6 @@ class PurchaseOrderServiceTest {
             }
             return book;
         });
-        when(bookBatchRepository.save(any(BookBatch.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(orderRepository.save(any(PurchaseOrder.class))).thenReturn(order);
 
         PurchaseOrder received = service.receiveOrder(1L);
 
@@ -141,13 +129,12 @@ class PurchaseOrderServiceTest {
         assertEquals(3, saved.getStock());
         assertEquals(3, saved.getAvailable());
         // 批次已记录
-        verify(bookBatchRepository).save(any(BookBatch.class));
+        verify(bookBatchRepository).save(org.mockito.ArgumentMatchers.argThat(batch ->
+                Long.valueOf(55L).equals(batch.getPurchaseOrderItemId()) && batch.getQuantity() == 3));
 
         // 馆藏单册生成了 3 条
-        @SuppressWarnings({"rawtypes", "unchecked"})
-        ArgumentCaptor<List> itemCaptor = ArgumentCaptor.forClass(List.class);
-        verify(bookItemRepository).saveAll(itemCaptor.capture());
-        assertEquals(3, itemCaptor.getValue().size());
+        verify(bookItemRepository).saveAll(org.mockito.ArgumentMatchers.<List<com.npu.lms.entity.BookItem>>argThat(
+                items -> items.size() == 3));
     }
 
     @Test
@@ -156,7 +143,7 @@ class PurchaseOrderServiceTest {
         order.setId(1L);
         order.setStatus(PurchaseOrder.STATUS_RECEIVED);
         order.setItems(List.of());
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.lockById(1L)).thenReturn(Optional.of(order));
 
         assertThrows(RuntimeException.class, () -> service.receiveOrder(1L));
     }

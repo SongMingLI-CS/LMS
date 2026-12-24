@@ -8,7 +8,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * P2 采购与资产：供应商管理（仅限管理员/超级管理员）。
@@ -27,11 +26,7 @@ public class SupplierController {
     }
 
     @PostMapping
-    public ResponseEntity<?> createSupplier(@RequestBody Supplier supplier) {
-        try {
-            return ResponseEntity.ok(purchaseOrderService.createSupplier(supplier));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<Supplier> createSupplier(@RequestBody Supplier supplier) {
+        return ResponseEntity.ok(purchaseOrderService.createSupplier(supplier));
     }
 }

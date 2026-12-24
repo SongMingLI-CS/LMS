@@ -1,5 +1,6 @@
 package com.npu.lms.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.math.BigDecimal;
 
 /**
@@ -9,6 +10,7 @@ public class PurchaseOrderItemRequest {
 
     private String isbn;
     private String title;
+    @JsonDeserialize(using = StrictIntegerDeserializer.class)
     private int quantity;
     private BigDecimal unitPrice;
 

@@ -17,6 +17,10 @@ public class BookBatch {
     @JoinColumn(name = "book_id", nullable = false)
     private Book book;
 
+    // 历史、手工及表格入库没有采购行来源，保留 NULL。
+    @Column(name = "purchase_order_item_id", unique = true)
+    private Long purchaseOrderItemId;
+
     @Column(nullable = false)
     private int quantity; // 本批次数量
 
@@ -37,6 +41,8 @@ public class BookBatch {
     public void setId(Long id) { this.id = id; }
     public Book getBook() { return book; }
     public void setBook(Book book) { this.book = book; }
+    public Long getPurchaseOrderItemId() { return purchaseOrderItemId; }
+    public void setPurchaseOrderItemId(Long id) { this.purchaseOrderItemId = id; }
     public int getQuantity() { return quantity; }
     public void setQuantity(int quantity) { this.quantity = quantity; }
     public String getSupplier() { return supplier; }

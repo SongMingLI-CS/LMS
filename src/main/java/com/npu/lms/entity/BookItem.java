@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 @Table(name = "book_items")
 public class BookItem {
 
+    public static final String STATUS_UNVERIFIED = "unverified";
     public static final String STATUS_AVAILABLE = "available";
     public static final String STATUS_BORROWED = "borrowed";
     public static final String STATUS_RESERVED = "reserved";
@@ -59,6 +60,9 @@ public class BookItem {
     public String getShelfNo() { return shelfNo; }
     public void setShelfNo(String shelfNo) { this.shelfNo = shelfNo; }
 
+    /** 当前没有单册到流通记录的绑定，旧状态也只能视作编目快照。 */
+    @Transient
+    public String getVerificationState() { return "catalog_snapshot"; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
 

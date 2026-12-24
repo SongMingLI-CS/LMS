@@ -1,6 +1,5 @@
 package com.npu.lms.service;
 
-import com.npu.lms.repository.BookBatchRepository;
 import com.npu.lms.repository.BookRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -8,7 +7,6 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,10 +24,7 @@ class BookServiceTest {
     @BeforeEach
     void setUp() {
         bookRepository = mock(BookRepository.class);
-        BookBatchRepository batchRepository = mock(BookBatchRepository.class);
-        bookService = new BookService();
-        ReflectionTestUtils.setField(bookService, "bookRepository", bookRepository);
-        ReflectionTestUtils.setField(bookService, "bookBatchRepository", batchRepository);
+        bookService = new BookService(bookRepository, mock(InventoryIntakeService.class));
     }
 
     @Test
